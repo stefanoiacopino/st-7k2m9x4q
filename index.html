@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Travian Scout Timer</title>
+<meta name="claude:search" content="Mobile-friendly Travian Legends helper for alliances. Keep lists of attackers, targets and scout villages, tick the ones you want, pick an attacker and a target, and get live countdowns telling each scout village when to send scouts so they land seconds before the attacker launches. Lists are shared by copying and pasting a short code. Also called scout spotting sheet or attack timing calculator.">
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1c2024;--mute:#5d6872;--line:#d3d9df;--acc:#1a56b8;--ok:#e1f3e6;--okt:#0d5c2a;--soon:#fff0c2;--soont:#6b4e00;--bad:#f8d7da;--badt:#8f1d28;--in:#fffbe0}
+:root[data-theme=dark]{--bg:#14171a;--card:#1d2125;--ink:#e8eaed;--mute:#9aa4ae;--line:#333a41;--acc:#7fb0ff;--ok:#173824;--okt:#8fe0aa;--soon:#4a3a0a;--soont:#ffd866;--bad:#4a1b21;--badt:#ff9aa4;--in:#2a2815}
+*{box-sizing:border-box}
+html{color-scheme:light}html[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Arial,Helvetica,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:8px 10px 0}
+h1{font-size:17px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+#th{font-size:13px;padding:4px 10px}
+nav{display:flex;gap:4px;overflow-x:auto}
+nav button{flex:0 0 auto;border:0;background:none;color:var(--mute);font:inherit;padding:8px 10px;border-bottom:3px solid transparent;cursor:pointer}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc);font-weight:bold}
+main{max-width:760px;margin:0 auto;padding:12px}
+.note{color:var(--mute);margin:0 0 10px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+label.f{display:block;font-size:12px;color:var(--mute)}
+input,select,textarea{width:100%;font:16px Arial,sans-serif;background:var(--in);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px}
+input[type=checkbox]{width:22px;height:22px}
+textarea{font:13px monospace;min-height:90px}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.head .t{flex:1;font-weight:bold}
+button.b{font:inherit;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.d{color:var(--badt)}
+.sum{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}
+.sum b{text-align:right}
+.big{font-size:17px}
+.row{border-radius:8px;padding:10px 12px;margin-bottom:8px}
+.row .n{font-weight:bold}
+.row .s{font-size:12px;opacity:.85}
+.row .bt{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:2px}
+.row .cd{font-family:monospace;font-size:26px;font-weight:bold}
+.row a{font-size:13px;white-space:nowrap;color:inherit}
+.wait{background:var(--ok);color:var(--okt)}
+.soon{background:var(--soon);color:var(--soont)}
+.passed{background:var(--bad);color:var(--badt)}
+.msg{margin-top:8px;min-height:18px}
+.err{color:var(--badt)}
+.okm{color:var(--okt)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1><span>Travian Scout Timer</span><button class="b" id="th" type="button"></button></h1><nav id="tabs"></nav></header>
+<main id="view"></main>
+
+<script>
+(function () {
+  'use strict';
+  var KEY = 'travianScoutTimer.v1';
+  var ART = { 'None': 1, 'Large': 1.5, 'Small / Unique': 2 };
+  var TABS = [['timer', 'Timer'], ['att', 'Attackers'], ['def', 'Targets'], ['sc', 'Scouts'], ['share', 'Share'], ['set', 'Settings']];
+  var tab = 'timer';
+  var live = [];
+  var filt = {};
+  var view = document.getElementById('view');
+
+  // ---------- helpers
+  function el(tag, props, kids) {
+    var e = document.createElement(tag);
+    if (props) for (var k in props) {
+      if (k === 'text') e.textContent = props[k];
+      else if (k === 'class') e.className = props[k];
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), props[k]);
+      else e.setAttribute(k, props[k]);
+    }
+    (kids || []).forEach(function (c) { if (c) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+  function num(v) { var n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? NaN : n; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dur(sec) { var s = Math.floor(Math.abs(sec)); return Math.floor(s / 3600) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
+  var seq = 0;
+  function nid() { seq++; return 'i' + Date.now().toString(36) + seq; }
+
+  // ---------- state
+  function mkAtt(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', ts: 0, art: 'None', hero: 'No', heroSpeed: '', boots: '' }, o); }
+  function mkDef(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', eta: '' }, o); }
+  function mkSc(o) { return Object.assign({ id: nid(), player: '', village: '', x: '', y: '', speed: 16, art: 'None', ts: 0 }, o); }
+  function isoLocal(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
+  function defaults() {
+    var d = new Date(Date.now() + 36 * 3600000); d.setMinutes(0, 0, 0);
+    var d2 = new Date(d.getTime() - 15 * 60000);
+    return {
+      settings: { theme: 'dark', serverSpeed: 1, half: 200, tsPer: 20, free: 20, cat: 3, server: 'ts12', speed: 'x1', region: 'europe', tz: 'utc', utc: 0, margin: 5 },
+      attackers: [
+        mkAtt({ account: 'Example Alpha', village: '01 Main', x: 100, y: -50, ts: 18, hero: 'Yes', heroSpeed: 7, boots: 25, sel: true }),
+        mkAtt({ account: 'Example Beta', village: 'Capital', x: -150, y: 120, ts: 20, sel: true })],
+      defenders: [
+        mkDef({ account: 'Example Def', village: 'Capital', x: 12, y: 8, eta: isoLocal(d), sel: true }),
+        mkDef({ account: 'Example Def', village: 'Off 1', x: 14, y: 6, eta: isoLocal(d2), sel: true })],
+      scouters: [
+        mkSc({ player: 'Example Scout', village: 'Scout 1', x: 60, y: 60, speed: 16, ts: 15 }),
+        mkSc({ player: 'Example Scout', village: 'Scout 2', x: 90, y: -20, speed: 16, art: 'Large', ts: 18 })],
+      selAtt: '', selDef: ''
+    };
+  }
+  var S;
+  try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) { S = null; }
+  if (!S || !S.settings || !Array.isArray(S.attackers)) S = defaults();
+  if (S.settings.theme !== 'light') S.settings.theme = 'dark';
+  var thb = document.getElementById('th');
+  function applyTheme() { document.documentElement.setAttribute('data-theme', S.settings.theme); thb.textContent = S.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'; }
+  thb.addEventListener('click', function () { S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); });
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  // ---------- maths
+  function dist(ax, ay, bx, by) {
+    var W = 2 * num(S.settings.half) + 1, dx = Math.abs(ax - bx), dy = Math.abs(ay - by);
+    dx = Math.min(dx, W - dx); dy = Math.min(dy, W - dy);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function secs(d, v, bonus) {
+    var F = num(S.settings.free);
+    return Math.round(3600 * (Math.min(d, F) / v + Math.max(d - F, 0) / (v * (1 + bonus))));
+  }
+  function etaMs(str) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(str || '');
+    if (!m) return NaN;
+    var a = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)];
+    if (S.settings.tz === 'device') return new Date(a[0], a[1], a[2], a[3], a[4], a[5]).getTime();
+    return Date.UTC(a[0], a[1], a[2], a[3], a[4], a[5]) - num(S.settings.utc || 0) * 3600000;
+  }
+  function fmt(ms) {
+    var d, g;
+    if (S.settings.tz === 'device') { d = new Date(ms); g = { y: d.getFullYear(), mo: d.getMonth(), da: d.getDate(), h: d.getHours(), mi: d.getMinutes(), s: d.getSeconds() }; }
+    else { d = new Date(ms + num(S.settings.utc || 0) * 3600000); g = { y: d.getUTCFullYear(), mo: d.getUTCMonth(), da: d.getUTCDate(), h: d.getUTCHours(), mi: d.getUTCMinutes(), s: d.getUTCSeconds() }; }
+    return pad(g.da) + '-' + pad(g.mo + 1) + '-' + g.y + ' ' + pad(g.h) + ':' + pad(g.mi) + ':' + pad(g.s);
+  }
+  function url(x, y) {
+    var se = S.settings;
+    if (!/^[a-z0-9-]+$/i.test(se.server) || !/^[a-z0-9-]+$/i.test(se.speed) || !/^(europe|international)$/.test(se.region)) return null;
+    if (isNaN(x) || isNaN(y)) return null;
+    return 'https://' + se.server + '.' + se.speed + '.' + se.region + '.travian.com/map?x=' + x + '&y=' + y;
+  }
+
+  // ---------- form builders
+  function field(label, node) { return el('div', null, [el('label', { class: 'f', text: label }), node]); }
+  function text(o, k, ph) {
+    var i = el('input', { type: 'text', value: o[k] == null ? '' : o[k], placeholder: ph || '' });
+    i.addEventListener('input', function () { o[k] = i.value; save(); });
+    return i;
+  }
+  function numIn(o, k, signed) {
+    var i = el('input', { type: 'text', inputmode: signed ? 'text' : 'decimal', autocomplete: 'off', value: o[k] == null ? '' : o[k] });
+    i.addEventListener('input', function () { o[k] = i.value; save(); });
+    return i;
+  }
+  function pick(o, k, opts) {
+    var s = el('select');
+    opts.forEach(function (v) { var op = el('option', { value: v, text: v }); if (String(o[k]) === v) op.selected = true; s.appendChild(op); });
+    s.addEventListener('change', function () { o[k] = s.value; save(); });
+    return s;
+  }
+  function when(o, k) {
+    var m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/.exec(o[k] || '');
+    var d = el('input', { type: 'date', value: m ? m[1] : '' });
+    var t = el('input', { type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', placeholder: 'HH:MM:SS', maxlength: '8', value: m ? m[2] + ':' + (m[3] || '00') : '' });
+    var hint = el('div', { class: 'note', text: 'Time as HH:MM:SS, 24 hours, with seconds.' });
+    function upd() {
+      var tv = t.value.trim(), tm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(tv);
+      var ok = d.value && tm && +tm[1] < 24 && +tm[2] < 60 && +(tm[3] || 0) < 60;
+      t.style.borderColor = (tv && !tm) ? 'var(--badt)' : '';
+      if (ok) { o[k] = d.value + 'T' + pad(+tm[1]) + ':' + tm[2] + ':' + pad(+(tm[3] || 0)); hint.textContent = 'Saved: ' + pad(+tm[1]) + ':' + tm[2] + ':' + pad(+(tm[3] || 0)); save(); }
+      else hint.textContent = 'Time as HH:MM:SS, 24 hours, with seconds.';
+    }
+    d.addEventListener('input', upd);
+    t.addEventListener('input', function (ev) {
+      var v = t.value.replace(/[^0-9:]/g, '').replace(/:+/g, ':').replace(/^:/, '');
+      var del = ev && ev.inputType && ev.inputType.indexOf('delete') === 0;
+      if (!del && (/^\d{2}$/.test(v) || /^\d{2}:\d{2}$/.test(v))) v += ':';
+      if (v !== t.value) t.value = v;
+      upd();
+    });
+    return el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, [d, t, el('div', { style: 'grid-column:1/-1' }, [hint])]);
+  }
+  function tick(o, onchange) {
+    var c = el('input', { type: 'checkbox' }); c.checked = !!o.sel;
+    c.addEventListener('change', function () { o.sel = c.checked; save(); if (onchange) onchange(); });
+    return c;
+  }
+  function delBtn(list, o, redraw) {
+    var armed = false, b = el('button', { class: 'b d', text: 'Delete' });
+    b.addEventListener('click', function () {
+      if (!armed) { armed = true; b.textContent = 'Tap again'; setTimeout(function () { armed = false; b.textContent = 'Delete'; }, 3000); return; }
+      var i = list.indexOf(o); if (i >= 0) list.splice(i, 1); save(); redraw();
+    });
+    return b;
+  }
+
+  // ---------- list tabs
+  function listTab(kind) {
+    var cfg = {
+      att: { list: S.attackers, make: mkAtt, title: 'Attackers', hint: 'Tick the attackers you want to use in the Timer tab.', name: function (o) { return (o.account || 'New') + ' - ' + (o.village || '') ; } },
+      def: { list: S.defenders, make: mkDef, title: 'Targets', hint: 'Tick the targets. ETA is the arrival time of the attack, in server time.', name: function (o) { return (o.account || 'New') + ' - ' + (o.village || ''); } },
+      sc: { list: S.scouters, make: mkSc, title: 'Scout villages', hint: 'Your villages that send scouts. All of them are listed in the Timer.', name: function (o) { return (o.player || 'New') + ' - ' + (o.village || ''); } }
+    }[kind];
+    function draw() {
+      var box = clear(view);
+      box.appendChild(el('p', { class: 'note', text: cfg.hint }));
+      var cards = [];
+      var q = el('input', { type: 'search', placeholder: 'Search name, village, coordinates...', autocomplete: 'off', value: filt[kind] || '' });
+      var cnt = el('div', { class: 'note', style: 'margin:4px 0 0' });
+      function applyFilter() {
+        var w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), shown = 0;
+        filt[kind] = q.value;
+        cards.forEach(function (c) {
+          var o = c.o, hay = [o.account, o.player, o.village, o.x, o.y, o.x + '|' + o.y, o.x + ' ' + o.y, o.x + ',' + o.y].join(' ').toLowerCase();
+          var ok = w.every(function (t) { return hay.indexOf(t) >= 0; });
+          c.node.style.display = ok ? '' : 'none'; if (ok) shown++;
+        });
+        cnt.textContent = w.length ? shown + ' of ' + cards.length + ' shown' : cards.length + ' total';
+      }
+      q.addEventListener('input', applyFilter);
+      box.appendChild(el('div', { class: 'card' }, [q, cnt]));
+      cfg.list.forEach(function (o) {
+        var head = el('div', { class: 'head' }, [kind !== 'sc' ? tick(o) : null, el('div', { class: 't', text: cfg.name(o) }), delBtn(cfg.list, o, draw)]);
+        var g;
+        if (kind === 'att') g = el('div', { class: 'grid' }, [
+          field('Account', text(o, 'account')), field('Village', text(o, 'village')),
+          field('X', numIn(o, 'x', true)), field('Y', numIn(o, 'y', true)),
+          field('TS level (0-20)', numIn(o, 'ts')), field('Speed artefact', pick(o, 'art', Object.keys(ART))),
+          field('Hero travels with army?', pick(o, 'hero', ['No', 'Yes'])), field('Hero speed (fields/h)', numIn(o, 'heroSpeed')),
+          field('Hero boots bonus (%)', numIn(o, 'boots'))]);
+        else if (kind === 'def') g = el('div', { class: 'grid' }, [
+          field('Account', text(o, 'account')), field('Village', text(o, 'village')),
+          field('X', numIn(o, 'x', true)), field('Y', numIn(o, 'y', true)),
+          (function(){var f=field('Arrival time (ETA, server time)', when(o, 'eta'));f.style.gridColumn='1/-1';return f;})()]);
+        else g = el('div', { class: 'grid' }, [
+          field('Player', text(o, 'player')), field('Village', text(o, 'village')),
+          field('X', numIn(o, 'x', true)), field('Y', numIn(o, 'y', true)),
+          field('Scout speed (fields/h)', numIn(o, 'speed')), field('Speed artefact', pick(o, 'art', Object.keys(ART))),
+          field('TS level (0-20)', numIn(o, 'ts'))]);
+        var cardNode = el('div', { class: 'card' }, [head, g]);
+        cards.push({ o: o, node: cardNode });
+        box.appendChild(cardNode);
+      });
+      applyFilter();
+      box.appendChild(el('button', { class: 'b p', text: '+ Add', onclick: function () { cfg.list.push(cfg.make({})); save(); draw(); } }));
+    }
+    draw();
+  }
+
+  // ---------- timer tab
+  function timerTab() {
+    var box = clear(view);
+    var A = S.attackers.filter(function (a) { return a.sel; });
+    var D = S.defenders.filter(function (d) { return d.sel; });
+    if (!A.length || !D.length) {
+      box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'Tick at least one attacker (Attackers tab) and one target (Targets tab) to use the timer.' })]));
+      return;
+    }
+    if (!A.some(function (a) { return a.id === S.selAtt; })) S.selAtt = A[0].id;
+    if (!D.some(function (d) { return d.id === S.selDef; })) S.selDef = D[0].id;
+    function sel(list, key, label) {
+      var s = el('select');
+      list.forEach(function (o) { var op = el('option', { value: o.id, text: (o.account || '?') + ' - ' + (o.village || '?') }); if (o.id === S[key]) op.selected = true; s.appendChild(op); });
+      s.addEventListener('change', function () { S[key] = s.value; save(); drawRes(); });
+      return field(label, s);
+    }
+    var mg = el('input', { type: 'text', inputmode: 'numeric', value: S.settings.margin });
+    mg.addEventListener('input', function () { S.settings.margin = mg.value; save(); drawRes(); });
+    box.appendChild(el('div', { class: 'card' }, [el('div', { class: 'grid' }, [sel(A, 'selAtt', 'Attacker'), sel(D, 'selDef', 'Target'), field('Scouts land N s before launch', mg)])]));
+    var res = el('div'); box.appendChild(res);
+
+    function drawRes() {
+      clear(res); live = [];
+      var a = S.attackers.filter(function (x) { return x.id === S.selAtt; })[0];
+      var t = S.defenders.filter(function (x) { return x.id === S.selDef; })[0];
+      if (!a || !t) return;
+      var ax = num(a.x), ay = num(a.y), tx = num(t.x), ty = num(t.y), eta = etaMs(t.eta);
+      if ([ax, ay, tx, ty].some(isNaN) || isNaN(eta)) { res.appendChild(el('p', { class: 'note err', text: 'Missing coordinates or ETA on the chosen attacker/target.' })); return; }
+      var se = S.settings, ss = num(se.serverSpeed) || 1;
+      var cap = (a.hero === 'Yes' && num(a.heroSpeed) > 0) ? num(a.heroSpeed) : 999;
+      var v = Math.min(num(se.cat), cap) * ss * (ART[a.art] || 1);
+      var bonus = (num(a.ts) || 0) * num(se.tsPer) / 100 + (a.hero === 'Yes' ? (num(a.boots) || 0) / 100 : 0);
+      var d = dist(ax, ay, tx, ty), tt = secs(d, v, bonus);
+      var launch = eta - tt * 1000, margin = num(se.margin) || 0, land = launch - margin * 1000;
+      var cdLaunch = el('b');
+      var sum = el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
+        el('span', { text: 'Attacker village' }), el('b', { text: ax + ' | ' + ay }),
+        el('span', { text: 'Target village' }), el('b', { text: tx + ' | ' + ty }),
+        el('span', { text: 'Arrival (ETA)' }), el('b', { text: fmt(eta) }),
+        el('span', { text: 'Distance' }), el('b', { text: d.toFixed(2) + ' fields' }),
+        el('span', { text: 'Travel time (catapults)' }), el('b', { text: dur(tt) }),
+        el('span', { class: 'big', text: 'ATTACKER LAUNCHES' }), el('b', { class: 'big', text: fmt(launch) }),
+        el('span', { text: 'Launch in' }), cdLaunch,
+        el('span', { text: 'Scouts must land at' }), el('b', { text: fmt(land) })])]);
+      res.appendChild(sum);
+      live.push({ ms: launch, node: cdLaunch, kind: 'plain' });
+      var link = url(ax, ay);
+      var rows = [];
+      S.scouters.forEach(function (s) {
+        var sx = num(s.x), sy = num(s.y), sp = num(s.speed);
+        if ([sx, sy, sp].some(isNaN) || sp <= 0) return;
+        var sd = dist(sx, sy, ax, ay), sv = sp * ss * (ART[s.art] || 1), st = secs(sd, sv, (num(s.ts) || 0) * num(se.tsPer) / 100);
+        rows.push({ name: (s.player || '?') + ' - ' + (s.village || '?'), dist: sd, tr: st, send: land - st * 1000 });
+      });
+      var nowMs = Date.now();
+      rows.sort(function (p, q) {
+        var pp = p.send < nowMs, qq = q.send < nowMs;
+        if (pp !== qq) return pp ? 1 : -1;
+        return p.send - q.send;
+      });
+      if (!rows.length) res.appendChild(el('p', { class: 'note', text: 'No scout villages yet. Add them in the Scouts tab.' }));
+      rows.forEach(function (r) {
+        var cd = el('div', { class: 'cd' });
+        var go = link ? el('a', { href: link, target: '_blank', rel: 'noopener', text: 'Open in Travian' }) : null;
+        var row = el('div', { class: 'row wait' }, [
+          el('div', { class: 'n', text: r.name }),
+          el('div', { class: 's', text: 'distance ' + r.dist.toFixed(2) + ' - travel ' + dur(r.tr) + ' - send at ' + fmt(r.send) }),
+          el('div', { class: 'bt' }, [cd, go])]);
+        res.appendChild(row);
+        live.push({ ms: r.send, node: cd, row: row, kind: 'send', done: r.send < nowMs });
+      });
+      tickLive();
+    }
+    drawRes();
+  }
+
+  function tickLive() {
+    var now = Date.now();
+    live.forEach(function (it) {
+      var s = (it.ms - now) / 1000;
+      if (it.kind === 'plain') { it.node.textContent = s < 0 ? 'PASSED -' + dur(s) : dur(s); return; }
+      if (s < 0) {
+        it.node.textContent = 'PASSED -' + dur(s); it.row.className = 'row passed';
+        if (!it.done) { it.done = true; if (it.row.parentNode) it.row.parentNode.appendChild(it.row); }
+      }
+      else if (s <= 60) { it.node.textContent = 'SEND ' + dur(s); it.row.className = 'row soon'; }
+      else { it.node.textContent = dur(s); it.row.className = 'row wait'; }
+    });
+  }
+  setInterval(tickLive, 250);
+
+  // ---------- share tab
+  var ARTN = Object.keys(ART), CHUNK = 1800;
+  function pack(o) {
+    var r = {};
+    if (o.attackers) r.a = o.attackers.map(function (x) { return [x.sel ? 1 : 0, x.account, x.village, x.x, x.y, x.ts, Math.max(0, ARTN.indexOf(x.art)), x.hero === 'Yes' ? 1 : 0, x.heroSpeed, x.boots]; });
+    if (o.defenders) r.d = o.defenders.map(function (x) { return [x.sel ? 1 : 0, x.account, x.village, x.x, x.y, x.eta]; });
+    if (o.scouters) r.s = o.scouters.map(function (x) { return [x.player, x.village, x.x, x.y, x.speed, Math.max(0, ARTN.indexOf(x.art)), x.ts]; });
+    if (o.settings) { var g = o.settings; r.g = [g.serverSpeed, g.half, g.tsPer, g.free, g.cat, g.server, g.speed, g.region === 'international' ? 1 : 0, g.tz === 'utc' ? 1 : 0, g.utc]; }
+    return r;
+  }
+  function unpack(r) {
+    var o = {};
+    function arr(x) { return Array.isArray(x) ? x : []; }
+    if (Array.isArray(r.a)) o.attackers = r.a.map(function (x) { x = arr(x); return { sel: x[0] == 1, account: x[1], village: x[2], x: x[3], y: x[4], ts: x[5], art: ARTN[x[6]] || 'None', hero: x[7] == 1 ? 'Yes' : 'No', heroSpeed: x[8], boots: x[9] }; });
+    if (Array.isArray(r.d)) o.defenders = r.d.map(function (x) { x = arr(x); return { sel: x[0] == 1, account: x[1], village: x[2], x: x[3], y: x[4], eta: x[5] }; });
+    if (Array.isArray(r.s)) o.scouters = r.s.map(function (x) { x = arr(x); return { player: x[0], village: x[1], x: x[2], y: x[3], speed: x[4], art: ARTN[x[5]] || 'None', ts: x[6] }; });
+    if (Array.isArray(r.g)) { var g = r.g; o.settings = { serverSpeed: g[0], half: g[1], tsPer: g[2], free: g[3], cat: g[4], server: g[5], speed: g[6], region: g[7] == 1 ? 'international' : 'europe', tz: g[8] == 1 ? 'utc' : 'device', utc: g[9] }; }
+    return o;
+  }
+  function b64u(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64u(t) { t = t.replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; var s = atob(t), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function pipe(bytes, Stream) {
+    var st = new Stream('deflate-raw'), w = st.writable.getWriter();
+    w.write(bytes); w.close();
+    return new Response(st.readable).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  }
+  function encode(o) {
+    var raw = new TextEncoder().encode(JSON.stringify(pack(o)));
+    var p = (typeof CompressionStream === 'function')
+      ? pipe(raw, CompressionStream).then(function (c) { return 'c' + b64u(c); })
+      : Promise.resolve('u' + b64u(raw));
+    return p.then(function (payload) {
+      if (payload.length + 5 <= CHUNK) return ['TRV2:' + payload];
+      var parts = [], n = Math.ceil(payload.length / CHUNK);
+      for (var i = 0; i < n; i++) parts.push('TRV2P' + (i + 1) + '/' + n + ':' + payload.slice(i * CHUNK, (i + 1) * CHUNK));
+      return parts;
+    });
+  }
+  function decode(text) {
+    var toks = String(text).split(/\s+/).filter(Boolean), payload = '', legacy = null, parts = {}, total = 0, m;
+    toks.forEach(function (t) {
+      if ((m = /^TRV2P(\d+)\/(\d+):([A-Za-z0-9_-]+)$/.exec(t))) { parts[+m[1]] = m[3]; total = +m[2]; }
+      else if ((m = /^TRV2:([A-Za-z0-9_-]+)$/.exec(t))) payload = m[1];
+      else if (t.indexOf('TRV1:') === 0) legacy = t;
+    });
+    if (total) {
+      for (var i = 1; i <= total; i++) if (!parts[i]) return Promise.reject(new Error('Part ' + i + ' of ' + total + ' is missing. Paste all the parts.'));
+      payload = ''; for (var j = 1; j <= total; j++) payload += parts[j];
+    }
+    if (payload) {
+      var kind = payload.charAt(0), bytes;
+      try { bytes = unb64u(payload.slice(1)); } catch (e) { return Promise.reject(new Error('The code is damaged.')); }
+      var p = kind === 'c'
+        ? (typeof DecompressionStream === 'function' ? pipe(bytes, DecompressionStream) : Promise.reject(new Error('This browser cannot open compressed codes.')))
+        : Promise.resolve(bytes);
+      return p.then(function (b) { return unpack(JSON.parse(new TextDecoder().decode(b))); }, function () { throw new Error('The code is damaged.'); });
+    }
+    if (legacy) { try { return Promise.resolve(JSON.parse(decodeURIComponent(escape(atob(legacy.slice(5)))))); } catch (e) { return Promise.reject(new Error('The code is damaged.')); } }
+    return Promise.reject(new Error('This is not a Travian Scout Timer code.'));
+  }
+  function str(v, n) { return String(v == null ? '' : v).slice(0, n || 60); }
+  function cleanArr(a, fn) { return Array.isArray(a) ? a.slice(0, 500).filter(function (o) { return o && typeof o === 'object'; }).map(fn) : null; }
+  function shareTab() {
+    var box = clear(view);
+    var chk = {};
+    function cb(key, label, on) { var c = el('input', { type: 'checkbox' }); c.checked = on; chk[key] = c; return el('label', { style: 'display:flex;gap:8px;align-items:center;margin:4px 0' }, [c, label]); }
+    var out = el('textarea', { readonly: 'readonly', placeholder: 'Your code appears here' });
+    var msgE = el('div', { class: 'msg' });
+    box.appendChild(el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Send a list' })]),
+      el('p', { class: 'note', text: 'Make a code, post it in your alliance chat. Others paste it below. Short codes fit one Discord message. A long one is cut into parts of under 2000 characters: post each part as its own message.' }),
+      cb('att', 'Attackers', true), cb('def', 'Targets', true), cb('sc', 'Scout villages', false), cb('set', 'Settings (server, Travian link)', false),
+      el('button', { class: 'b p', text: 'Create code', onclick: function () {
+        var o = {};
+        if (chk.att.checked) o.attackers = S.attackers;
+        if (chk.def.checked) o.defenders = S.defenders;
+        if (chk.sc.checked) o.scouters = S.scouters;
+        if (chk.set.checked) o.settings = S.settings;
+        encode(o).then(function (parts) {
+          out.value = parts.join('\n\n'); out.select();
+          msgE.className = 'msg okm';
+          msgE.textContent = parts.length === 1 ? 'Code ready (' + parts[0].length + ' characters). Press Copy.' : 'Code ready in ' + parts.length + ' parts. Post each part as its own message, then press Copy to get them all.';
+        }, function (e) { msgE.className = 'msg err'; msgE.textContent = 'Could not make the code: ' + e.message; });
+      } }),
+      ' ',
+      el('button', { class: 'b', text: 'Copy', onclick: function () {
+        out.select();
+        try { navigator.clipboard.writeText(out.value).then(function () { msgE.className = 'msg okm'; msgE.textContent = 'Copied.'; }, function () { msgE.className = 'msg'; msgE.textContent = 'Copy blocked: the text is selected, copy it by hand.'; }); }
+        catch (e) { msgE.className = 'msg'; msgE.textContent = 'Copy blocked: the text is selected, copy it by hand.'; }
+      } }),
+      out, msgE]));
+
+    var inp = el('textarea', { placeholder: 'Paste a code here (starts with TRV2). If it came in parts, paste all of them.' });
+    var msgI = el('div', { class: 'msg' });
+    var loadSet = el('input', { type: 'checkbox' }); loadSet.checked = true;
+    box.appendChild(el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Load a list' })]),
+      el('p', { class: 'note', text: 'Replaces the lists that are inside the code. Lists not in the code stay as they are.' }),
+      inp,
+      el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0' }, [loadSet, 'Also load the settings, if the code has them']),
+      el('button', { class: 'b p', text: 'Load', onclick: function () {
+        decode(inp.value).then(function (o) {
+          var n = [];
+          var att = cleanArr(o.attackers, function (r) { return mkAtt({ sel: !!r.sel, account: str(r.account), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), ts: str(r.ts, 3), art: ART[r.art] ? r.art : 'None', hero: r.hero === 'Yes' ? 'Yes' : 'No', heroSpeed: str(r.heroSpeed, 6), boots: str(r.boots, 4) }); });
+          var def = cleanArr(o.defenders, function (r) { return mkDef({ sel: !!r.sel, account: str(r.account), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), eta: str(r.eta, 19) }); });
+          var sc = cleanArr(o.scouters, function (r) { return mkSc({ player: str(r.player), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), speed: str(r.speed, 6), art: ART[r.art] ? r.art : 'None', ts: str(r.ts, 3) }); });
+          if (att) { S.attackers = att; n.push(att.length + ' attackers'); }
+          if (def) { S.defenders = def; n.push(def.length + ' targets'); }
+          if (sc) { S.scouters = sc; n.push(sc.length + ' scout villages'); }
+          if (loadSet.checked && o.settings && typeof o.settings === 'object') {
+            var s = o.settings, d = S.settings;
+            d.serverSpeed = num(s.serverSpeed) || 1; d.half = num(s.half) || 200; d.tsPer = isNaN(num(s.tsPer)) ? 20 : num(s.tsPer);
+            d.free = isNaN(num(s.free)) ? 20 : num(s.free); d.cat = num(s.cat) || 3;
+            d.server = str(s.server, 20); d.speed = str(s.speed, 10); d.region = s.region === 'international' ? 'international' : 'europe';
+            d.tz = s.tz === 'utc' ? 'utc' : 'device'; d.utc = isNaN(num(s.utc)) ? 0 : num(s.utc);
+            n.push('settings');
+          }
+          S.selAtt = ''; S.selDef = ''; save();
+          msgI.className = 'msg okm'; msgI.textContent = n.length ? 'Loaded: ' + n.join(', ') + '.' : 'The code had nothing to load.';
+        }).catch(function (e) { msgI.className = 'msg err'; msgI.textContent = 'Could not read the code: ' + e.message; });
+      } }),
+      msgI]));
+  }
+
+  // ---------- settings tab
+  function settingsTab() {
+    var box = clear(view), s = S.settings;
+    var tzSel = el('select');
+    [['device', 'Same as my device clock'], ['utc', 'Server clock = UTC + hours (below)']].forEach(function (p) { var op = el('option', { value: p[0], text: p[1] }); if (s.tz === p[0]) op.selected = true; tzSel.appendChild(op); });
+    tzSel.addEventListener('change', function () { s.tz = tzSel.value; save(); });
+    box.appendChild(el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Travian link' })]),
+      el('div', { class: 'grid three' }, [field('Server (e.g. ts12)', text(s, 'server')), field('Speed (e.g. x1)', text(s, 'speed')), field('Region', pick(s, 'region', ['europe', 'international']))])]));
+    box.appendChild(el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Time' })]),
+      el('p', { class: 'note', text: 'ETAs are entered in server time. Tell the page how the server clock relates to your device.' }),
+      el('div', { class: 'grid' }, [field('Server time is', tzSel), field('UTC offset of the server (hours)', numIn(s, 'utc', true))])]));
+    box.appendChild(el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Rules' })]),
+      el('div', { class: 'grid' }, [
+        field('Server speed (x)', numIn(s, 'serverSpeed')), field('Map half-size N (-N..+N)', numIn(s, 'half')),
+        field('TS bonus per level (%)', numIn(s, 'tsPer')), field('Fields before TS applies', numIn(s, 'free')),
+        field('Catapult speed (fields/h)', numIn(s, 'cat'))])]));
+    var armed = false, wipe = el('button', { class: 'b d', text: 'Delete all my data' });
+    wipe.addEventListener('click', function () {
+      if (!armed) { armed = true; wipe.textContent = 'Tap again to confirm'; setTimeout(function () { armed = false; wipe.textContent = 'Delete all my data'; }, 3000); return; }
+      var keep = S.settings; S = defaults(); S.settings = keep; S.attackers = []; S.defenders = []; S.scouters = []; save(); show('att');
+    });
+    box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'Data is saved on this device only. Use the Share tab to pass lists around. This also removes the example rows.' }), wipe]));
+  }
+
+  // ---------- tabs
+  function show(t) {
+    tab = t; live = [];
+    var nav = clear(document.getElementById('tabs'));
+    TABS.forEach(function (p) { nav.appendChild(el('button', { class: p[0] === tab ? 'on' : '', text: p[1], onclick: function () { show(p[0]); } })); });
+    window.scrollTo(0, 0);
+    if (t === 'timer') timerTab(); else if (t === 'att' || t === 'def' || t === 'sc') listTab(t); else if (t === 'share') shareTab(); else settingsTab();
+  }
+  applyTheme();
+  show('timer');
+})();
+</script>
+</body>
+</html>

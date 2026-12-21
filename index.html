@@ -60,7 +60,7 @@ button.d{color:var(--badt)}
   'use strict';
   var KEY = 'travianScoutTimer.v1';
   var ART = { 'None': 1, 'Large': 1.5, 'Small / Unique': 2 };
-  var TABS = [['timer', 'Timer'], ['att', 'Attackers'], ['def', 'Targets'], ['imp', 'Import'], ['cand', 'Candidates'], ['spy', 'Spies'], ['ver', 'Verdicts'], ['thr', 'Targets at risk'], ['ic', 'Intercept'], ['sc', 'Scouts'], ['share', 'Share'], ['set', 'Settings']];
+  var TABS = [['timer', 'Timer'], ['att', 'Attackers'], ['def', 'Targets'], ['imp', 'Import'], ['cand', 'Candidates'], ['spy', 'Spies'], ['thr', 'Targets at risk'], ['ic', 'Intercept'], ['sc', 'Scouts'], ['share', 'Share'], ['set', 'Settings']];
   var tab = 'timer';
   var live = [];
   var filt = {};
@@ -1248,7 +1248,7 @@ button.d{color:var(--badt)}
       var best = live.slice().sort(function (p, q) { return q.p - p.p; })[0] || null, vill = {}, imp = g.rows.map(function (r) { return r.imp; }).sort(function (p, q) { return p - q; });
       live.forEach(function (r) { vill[num(r.a.x) + '|' + num(r.a.y)] = 1; });
       var ops = live.filter(function (r) { return r.a.role === 'all'; }).length;
-      return { d: g.d, P: P, n: g.rows.length, nLive: live.length, nVill: Object.keys(vill).length, ops: ops, fol: live.length - ind.length, best: best, first: imp[0], last: imp[imp.length - 1], isNew: g.rows.some(function (r) { return r.isNew; }) };
+      return { d: g.d, P: P, n: g.rows.length, nLive: live.length, nVill: Object.keys(vill).length, ops: ops, fol: live.length - ind.length, best: best, first: imp[0], last: imp[imp.length - 1], isNew: g.rows.some(function (r) { return r.isNew; }), rows: g.rows.slice().sort(function (p, q) { return (q.fake ? -1 : q.p) - (p.fake ? -1 : p.p) || p.imp - q.imp; }) };
     }).sort(function (p, q) { return q.P - p.P || p.first - q.first; });
   }
   function thrTab() {
@@ -1258,6 +1258,7 @@ button.d{color:var(--badt)}
     all.forEach(function (t) { c[bandOf(t.P)]++; exp += t.P / 100; });
     var q = el('input', { type: 'search', placeholder: 'Search target, player, note, coordinates...', autocomplete: 'off', value: filt.thr || '' });
     var low = el('input', { type: 'checkbox' }); low.checked = filt.thrLow !== false;
+    var onlyNew = el('input', { type: 'checkbox' }); onlyNew.checked = !!filt.thrNew;
     var out = el('div'), info = el('div', { class: 'note', style: 'margin:4px 0 0' }), msg = el('span', { class: 'note' });
     var cp = el('button', { class: 'btn', text: 'Copy High + Medium list' });
     cp.addEventListener('click', function () {
@@ -1271,15 +1272,16 @@ button.d{color:var(--badt)}
       el('span', { text: 'Low' }), el('b', { text: String(c.LOW) }),
       el('span', { text: 'Expected real targets' }), el('b', { text: '~' + Math.round(exp) })]),
       el('p', { class: 'note', style: 'margin:8px 0 0', text: 'Chance that the target is a real objective. It follows the strongest attacks on it; the number of attacks does not raise it. Followers (cata / chief behind an opener) count as one with their opener. Estimate from the Verdicts signals, not a certainty.' }),
-      el('div', { style: 'margin-top:8px' }, [q, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [low, 'Show LOW']), cp, msg, info])]));
+      el('div', { style: 'margin-top:8px' }, [q, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [low, 'Show LOW']), el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [onlyNew, 'Only NEW attacks']), cp, msg, info])]));
     box.appendChild(out);
     function draw() {
-      clear(out); filt.thr = q.value; filt.thrLow = low.checked;
+      clear(out); filt.thr = q.value; filt.thrLow = low.checked; filt.thrNew = onlyNew.checked;
       var w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
       all.forEach(function (t) {
         var band = bandOf(t.P);
         if (!low.checked && band === 'LOW') return;
-        var hay = [t.d.account, t.d.village, t.d.note, t.d.x, t.d.y, t.d.x + '|' + t.d.y].join(' ').toLowerCase();
+        if (onlyNew.checked && !t.isNew) return;
+        var hay = [t.d.account, t.d.village, t.d.note, t.d.x, t.d.y, t.d.x + '|' + t.d.y].concat(t.rows.map(function (r) { return (r.a.account || '') + ' ' + (r.a.village || '') + ' ' + r.a.x + '|' + r.a.y; })).join(' ').toLowerCase();
         if (!w.every(function (x) { return hay.indexOf(x) >= 0; })) return;
         n++;
         var cls = band === 'HIGH' ? 'v-real' : band === 'MEDIUM' ? 'v-likely' : 'v-none', lk = url(t.d.x, t.d.y);
@@ -1291,6 +1293,9 @@ button.d{color:var(--badt)}
           el('div', { class: 'n', text: (t.isNew ? 'NEW  ' : '') + t.P + '% ' + band + '  -  ' + tgtName(t.d) + (t.d.cap === 'Yes' ? ' [capital]' : '') }),
           el('div', { class: 's', text: t.nLive + ' of ' + t.n + ' attacks possible, from ' + t.nVill + ' village' + (t.nVill === 1 ? '' : 's') + '. Impact ' + fmt(t.first) + (t.last > t.first ? ' to ' + fmt(t.last) : '') + (t.d.note ? '. ' + String(t.d.note).slice(0, 60) : '') }),
           el('div', { class: 'vl', text: sig.join('; ') }),
+          el('details', {}, [el('summary', { text: 'Attacks on this target (' + t.rows.length + ')' })].concat(t.rows.map(function (r) {
+            return el('div', { class: 's', style: 'margin:6px 0' }, [(r.isNew ? 'NEW  ' : '') + (r.fake ? 'FAKE (0%)' : r.p + '%') + '  ' + atkName(r.a) + (r.a.role && r.a.role !== 'unknown' ? ' [' + r.a.role + ']' : '') + '  impact ' + fmt(r.imp) + ', launch about ' + fmt(r.launch) + (r.a.ts > 0 ? '' : ' (TS 0)') + ': ' + r.why.join('; ')]);
+          }))),
           lk ? el('a', { href: lk, target: '_blank', rel: 'noopener', text: 'Open village in Travian' }) : el('span')]));
       });
       info.textContent = n + ' of ' + all.length + ' shown';

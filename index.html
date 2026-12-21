@@ -79,7 +79,8 @@ button.d{color:var(--badt)}
     return e;
   }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
-  function num(v) { var n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? NaN : n; }
+  function clean(v) { return String(v == null ? '' : v).replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[\u2212\u2013\u2014]/g, '-').trim(); }
+  function num(v) { var n = parseFloat(clean(v).replace(',', '.')); return isNaN(n) ? NaN : n; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function dur(sec) { var s = Math.floor(Math.abs(sec)); return Math.floor(s / 3600) + ':' + pad(Math.floor(s % 3600 / 60)) + ':' + pad(s % 60); }
   var seq = 0;
@@ -123,6 +124,7 @@ button.d{color:var(--badt)}
   if (!S.openerMig) { S.attackers.forEach(function (a) { if (a.opener === 'No') a.opener = 'unknown'; }); S.openerMig = true; }
   S.attackers.forEach(function (a) { if (['unknown', 'Yes', 'No'].indexOf(a.opener) < 0) a.opener = 'unknown'; syncRole(a); if (['unknown', 'small', 'big'].indexOf(a.army) < 0) a.army = 'unknown'; });
   if (!Array.isArray(S.spies)) S.spies = [];
+  (function () { var fx = function (r) { ['x', 'y'].forEach(function (f) { if (r && typeof r[f] === 'string') { var c = clean(r[f]); if (c !== r[f]) { r[f] = c; S._fx = 1; } } }); }; S.attackers.forEach(fx); S.defenders.forEach(fx); S.scouters.forEach(fx); (function () { var seen = {}, sc = function (a) { return (num(a.ts) > 0 ? 2 : 0) + (a.role && a.role !== 'unknown' ? 1 : 0) + ((a.tsS || []).length ? 1 : 0); }, out = []; S.attackers.forEach(function (a) { var k = num(a.x) + '|' + num(a.y); if (isNaN(num(a.x)) || isNaN(num(a.y))) { out.push(a); return; } if (seen[k] == null) { seen[k] = out.length; out.push(a); } else { var i = seen[k]; if (sc(a) > sc(out[i])) out[i] = a; S._fx = 1; } }); S.attackers = out; })(); if (S._fx) { delete S._fx; save(); } })();
   (function () { var bad = function (d) { return /^\s*-?\d+\/-?\d+\s*$/.test(String(d.account || '')); }; var n0 = S.defenders.length; S.defenders = S.defenders.filter(function (d) { return !bad(d); }); if (n0 !== S.defenders.length) save(); if (S.opData) Object.keys(S.opData).forEach(function (k) { S.opData[k] = (S.opData[k] || []).filter(function (d) { return !bad(d); }); }); })();
   if (!Array.isArray(S.ops) || !S.ops.length || !S.op) { S.ops = [{ id: 'op1', name: 'OP 1' }]; S.op = 'op1'; S.opData = {}; }
   if (!S.opData || typeof S.opData !== 'object') S.opData = {};
@@ -948,7 +950,11 @@ button.d{color:var(--badt)}
         var ev = pHome * before + (1 - pHome) * after;
         if (!best || ev > best.ev) best = { ev: ev, T: T, rj: rj, pHome: pHome, nBefore: j, j: j };
       });
-      if (!best || best.ev < 0.15) return;
+      if (!best) {
+        var allP = A.reduce(function (s, r) { return s * (1 - r.p / 100); }, 1), bef = A.reduce(function (s, r) { return s + 4 * (r.p / 100) * (1 - r.p / 100); }, 0);
+        best = { ev: allP * bef, T: now + sc[0].st + 3000, rj: A[A.length - 1], pHome: allP, nBefore: A.length, j: A.length, nowCheck: true };
+      }
+      if (best.ev < 0.15) return;
       best.a = a; best.unit = unit; best.sc = sc; best.all = A.length;
       cand.push(best);
     });
@@ -971,11 +977,14 @@ button.d{color:var(--badt)}
     sel.addEventListener('change', function () { f.aid = sel.value; });
     var sug = S.scouters.length ? suggestScouting() : null, sgCard = el('div', { class: 'card' }, [el('div', { class: 'head' }, [el('div', { class: 't', text: 'Suggested scouting' })])]);
     if (!S.scouters.length) sgCard.appendChild(el('p', { class: 'note', text: 'Add your scout villages in the Scouts tab to get suggestions.' }));
-    else if (!sug.length) sgCard.appendChild(el('p', { class: 'note', text: 'Nothing worth scouting right now: no upcoming launch can still be reached in time by your scouts.' }));
+    else if (!sug.length) sgCard.appendChild(el('p', { class: 'note', text: 'Nothing worth scouting right now. Reasons: all launches already passed, or none can be reached in time by your scouts. If attackers show TS 0 in the Attackers tab, launch times are too early: set their TS (see Import, TS suggestion).' }));
     else {
       sgCard.appendChild(el('p', { class: 'note', text: 'Goal: find the army still at home just before a launch. Scouts land ' + (num(S.settings.lead) || 10) + ' s before that launch (change it in Settings). If the unit is found at home, every attack this village launched before is fake. Best chances first, each scout village used once. Times are server time.' }));
       sug.slice(0, 8).forEach(function (z) {
-        var row = el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [
+        var row = z.nowCheck ? el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [
+          el('div', { class: 'n', text: atkName(z.a) + ' - look for the ' + z.unit + ' NOW' }),
+          el('div', { class: 's', text: 'No launch left to wait for: all ' + z.all + ' known attacks are already launched. Land at ' + fmt(z.T) + '.' }),
+          el('div', { class: 'vl', text: 'If found at home: all ' + z.nBefore + ' launched attacks are fake (about ' + Math.round(z.pHome * 100) + '% chance). ' + (z.pick ? 'Send from ' + (z.pick.s.player || '?') + ' - ' + (z.pick.s.village || '?') + ' NOW.' : 'No free scout village can make it.') })]) : el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [
           el('div', { class: 'n', text: atkName(z.a) + ' - look for the ' + z.unit }),
           el('div', { class: 's', text: 'Land at ' + fmt(z.T) + ', ' + Math.round((num(S.settings.lead) || 10)) + ' s before its launch on ' + tgtName(z.rj.d) + ' (attack #' + (z.j + 1) + ' of ' + z.all + ' by launch time)' }),
           el('div', { class: 'vl', text: 'Chance it is still home then: ' + Math.round(z.pHome * 100) + '%. If found: the ' + z.nBefore + ' attack' + (z.nBefore === 1 ? '' : 's') + ' launched before are fake. If not found: it already left, so the real attack is among those ' + (z.j + 1 > 1 ? 'before' : 'earlier') + '. ' + (z.pick ? 'Send from ' + (z.pick.s.player || '?') + ' - ' + (z.pick.s.village || '?') + ' at ' + (z.T - z.pick.st - Date.now() < 15000 ? 'NOW (' + fmt(z.T - z.pick.st) + ')' : fmt(z.T - z.pick.st)) : 'No free scout village can make it.') })]);

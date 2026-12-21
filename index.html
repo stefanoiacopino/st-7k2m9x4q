@@ -981,9 +981,7 @@ button.d{color:var(--badt)}
             if (s.cats === 'away' && cap) ev.push('Catapults away at ' + at);
           }
         });
-        var N = cnt[it.k] || 1, prior = Math.min(1, 2 / N);
-        why.push(N === 1 ? 'only attack known from this village' : N + ' attacks from this village (at most 2 can be real)');
-        pr = prior;
+        pr = 1;
         if (cap) {
           if (catsOk != null) { pr *= 1.3; why.push(catsOk + ' catapults seen before launch'); }
           else { pr *= 0.9; why.push('capital: needs ' + capCats + '+ catapults, not known'); }
@@ -1006,7 +1004,18 @@ button.d{color:var(--badt)}
         var p;
         if (hard.length) { p = 0; why = hard.concat(why); }
         else { p = Math.max(5, Math.round(Math.min(0.95, pr) * 20) * 5); }
-        out.push({ isNew: (d.nw || []).indexOf(it.k) >= 0, a: a, d: d, imp: it.imp, launch: L, p: p, fake: hard.length > 0, why: why, first: it.k === firstKey && items.length > 1, pre0: st > 0 });
+        out.push({ isNew: (d.nw || []).indexOf(it.k) >= 0, a: a, d: d, imp: it.imp, launch: L, p: p, pr: pr, fake: hard.length > 0, why: why, first: it.k === firstKey && items.length > 1, pre0: st > 0 });
+      });
+    });
+    var byV = {};
+    out.forEach(function (r) { var k = num(r.a.x) + '|' + num(r.a.y); (byV[k] = byV[k] || []).push(r); });
+    Object.keys(byV).forEach(function (k) {
+      var all = byV[k], L = all.filter(function (r) { return !r.fake; }).sort(function (p, q) { return q.pr - p.pr; });
+      var sum = L.reduce(function (s, r) { return s + r.pr; }, 0);
+      L.forEach(function (r, i) {
+        var share = L.length <= 2 ? r.pr : 2 * r.pr / sum;
+        r.p = Math.max(5, Math.round(Math.min(0.95, share) * 20) * 5);
+        r.why.unshift(all.length === 1 ? 'only attack known from this village' : L.length <= 2 ? all.length + ' attacks known from this village' : '#' + (i + 1) + ' of ' + L.length + ' by evidence among the attacks from this village (at most 2 can be real, the % is this one\'s share of those 2)');
       });
     });
     out.sort(function (p, q) { return q.p - p.p || p.imp - q.imp; });

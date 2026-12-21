@@ -568,54 +568,95 @@ button.d{color:var(--badt)}
   }
 
   // ---------- candidates tab
+  function calcHit(a, t) {
+    var ax = num(a.x), ay = num(a.y), tx = num(t.x), ty = num(t.y), eta = etaMs(t.eta);
+    if ([ax, ay, tx, ty, eta].some(isNaN)) return null;
+    var se = S.settings, ss = num(se.serverSpeed) || 1;
+    var cap = (a.hero === 'Yes' && num(a.heroSpeed) > 0) ? num(a.heroSpeed) : 999;
+    var v = Math.min(num(se.cat), cap) * ss * (ART[a.art] || 1);
+    var bonus = (num(a.ts) || 0) * num(se.tsPer) / 100 + (a.hero === 'Yes' ? (num(a.boots) || 0) / 100 : 0);
+    var d = dist(ax, ay, tx, ty), tt = secs(d, v, bonus);
+    return { d: d, tt: tt, eta: eta, launch: eta - tt * 1000, key: ax + '|' + ay };
+  }
   function candTab() {
     var box = clear(view);
-    var T = S.defenders.filter(function (d) { return d.sel; });
-    if (!T.length) T = S.defenders.slice();
-    T.sort(function (p, q) { return etaMs(p.eta) - etaMs(q.eta); });
-    if (!T.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No targets yet. Add them in Targets or use Import.' })])); return; }
-    if (!T.some(function (d) { return d.id === S.selCand; })) S.selCand = T[0].id;
-    var s = el('select');
-    T.forEach(function (d) { var op = el('option', { value: d.id, text: (d.account || '?') + (d.village ? ' - ' + d.village : '') + ' (' + d.x + '|' + d.y + ')' }); if (d.id === S.selCand) op.selected = true; s.appendChild(op); });
-    s.addEventListener('change', function () { S.selCand = s.value; save(); draw(); });
-    box.appendChild(el('div', { class: 'card' }, [
-      field('Target', s),
-      el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Shows the attackers that are not yet attacking this target and can still launch in time to land at its arrival time. Tick targets in the Targets tab to shorten this list.' })]));
-    var res = el('div'); box.appendChild(res);
+    var mode = S.candMode === 'att' ? 'att' : 'target';
+    var tabsRow = el('div', { style: 'display:flex;gap:8px;margin-bottom:8px' }, [
+      el('button', { class: 'b' + (mode === 'target' ? ' p' : ''), text: 'By target', onclick: function () { S.candMode = 'target'; save(); candTab(); } }),
+      el('button', { class: 'b' + (mode === 'att' ? ' p' : ''), text: 'By attacker', onclick: function () { S.candMode = 'att'; save(); candTab(); } })]);
+    var s = el('select'), res = el('div'), head;
+    var P = { name: function (o) { return (o.account || '?') + (o.village ? ' - ' + o.village : '') + ' (' + o.x + '|' + o.y + ')'; } };
+
+    if (mode === 'target') {
+      var T = S.defenders.filter(function (d) { return d.sel; });
+      if (!T.length) T = S.defenders.slice();
+      T.sort(function (p, q) { return etaMs(p.eta) - etaMs(q.eta); });
+      if (!T.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No targets yet. Add them in Targets or use Import.' })])); return; }
+      if (!T.some(function (d) { return d.id === S.selCand; })) S.selCand = T[0].id;
+      T.forEach(function (d) { var op = el('option', { value: d.id, text: P.name(d) }); if (d.id === S.selCand) op.selected = true; s.appendChild(op); });
+      s.addEventListener('change', function () { S.selCand = s.value; save(); draw(); });
+      head = [field('Target', s), el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Attackers that are not yet attacking this target and can still launch in time to land at its arrival time. Tick targets in the Targets tab to shorten the list.' })];
+    } else {
+      var A = S.attackers.slice().sort(function (p, q) { return String(p.account).toLowerCase() < String(q.account).toLowerCase() ? -1 : 1; });
+      if (!A.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No attackers yet. Add them in Attackers or use Import.' })])); return; }
+      if (!A.some(function (a) { return a.id === S.selCandAtt; })) S.selCandAtt = A[0].id;
+      A.forEach(function (a) { var op = el('option', { value: a.id, text: P.name(a) }); if (a.id === S.selCandAtt) op.selected = true; s.appendChild(op); });
+      s.addEventListener('change', function () { S.selCandAtt = s.value; save(); draw(); });
+      head = [field('Attacker', s), el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Targets this attacker has not launched on yet and can still reach in time. All your targets are checked.' })];
+    }
+    box.appendChild(el('div', { class: 'card' }, [tabsRow].concat(head)));
+    box.appendChild(res);
+
     function draw() {
       clear(res); live = [];
-      var t = S.defenders.filter(function (x) { return x.id === S.selCand; })[0];
-      if (!t) return;
-      var tx = num(t.x), ty = num(t.y), eta = etaMs(t.eta);
-      if (isNaN(tx) || isNaN(ty) || isNaN(eta)) { res.appendChild(el('p', { class: 'note err', text: 'This target is missing coordinates or the arrival time.' })); return; }
-      var se = S.settings, ss = num(se.serverSpeed) || 1, known = (t.atk || []), now = Date.now();
-      var rows = [], already = 0, late = 0, noTs = 0;
-      S.attackers.forEach(function (a) {
-        var ax = num(a.x), ay = num(a.y);
-        if (isNaN(ax) || isNaN(ay)) return;
-        if (known.indexOf(ax + '|' + ay) >= 0) { already++; return; }
-        var cap = (a.hero === 'Yes' && num(a.heroSpeed) > 0) ? num(a.heroSpeed) : 999;
-        var v = Math.min(num(se.cat), cap) * ss * (ART[a.art] || 1);
-        var bonus = (num(a.ts) || 0) * num(se.tsPer) / 100 + (a.hero === 'Yes' ? (num(a.boots) || 0) / 100 : 0);
-        var d = dist(ax, ay, tx, ty), tt = secs(d, v, bonus), launch = eta - tt * 1000;
-        if (launch < now) { late++; return; }
-        if (!(num(a.ts) > 0)) noTs++;
-        rows.push({ a: a, d: d, tt: tt, launch: launch });
-      });
+      var now = Date.now(), rows = [], already = 0, late = 0, noEta = 0, noTs = 0, a, t;
+      if (mode === 'target') {
+        t = S.defenders.filter(function (x) { return x.id === S.selCand; })[0];
+        if (!t) return;
+        if (isNaN(num(t.x)) || isNaN(num(t.y)) || isNaN(etaMs(t.eta))) { res.appendChild(el('p', { class: 'note err', text: 'This target is missing coordinates or the arrival time.' })); return; }
+        var known = t.atk || [];
+        S.attackers.forEach(function (at) {
+          var r = calcHit(at, t); if (!r) return;
+          if (known.indexOf(r.key) >= 0) { already++; return; }
+          if (r.launch < now) { late++; return; }
+          if (!(num(at.ts) > 0)) noTs++;
+          r.a = at; r.t = t; rows.push(r);
+        });
+        res.appendChild(el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
+          el('span', { text: 'Arrival (ETA)' }), el('b', { text: fmt(etaMs(t.eta)) }),
+          el('span', { text: 'Attackers already on this target' }), el('b', { text: known.length ? already + ' of ' + known.length + ' known' : 'none known' }),
+          el('span', { text: 'Can still launch in time' }), el('b', { text: String(rows.length) }),
+          el('span', { text: 'Too late (hidden)' }), el('b', { text: String(late) })])]));
+      } else {
+        a = S.attackers.filter(function (x) { return x.id === S.selCandAtt; })[0];
+        if (!a) return;
+        if (isNaN(num(a.x)) || isNaN(num(a.y))) { res.appendChild(el('p', { class: 'note err', text: 'This attacker is missing coordinates.' })); return; }
+        var key = num(a.x) + '|' + num(a.y);
+        S.defenders.forEach(function (td) {
+          var r = calcHit(a, td);
+          if (!r) { noEta++; return; }
+          if ((td.atk || []).indexOf(key) >= 0) { already++; return; }
+          if (r.launch < now) { late++; return; }
+          r.a = a; r.t = td; rows.push(r);
+        });
+        if (!(num(a.ts) > 0)) noTs = 1;
+        res.appendChild(el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
+          el('span', { text: 'TS of this attacker' }), el('b', { text: String(num(a.ts) || 0) }),
+          el('span', { text: 'Already launched on' }), el('b', { text: String(already) }),
+          el('span', { text: 'Can still reach in time' }), el('b', { text: String(rows.length) }),
+          el('span', { text: 'Too late (hidden)' }), el('b', { text: String(late) })].concat(noEta ? [el('span', { text: 'Targets without arrival time' }), el('b', { text: String(noEta) })] : []))]));
+      }
+      if (noTs) res.appendChild(el('p', { class: 'note', text: mode === 'target' ? noTs + ' of these attackers have TS 0. If that is not right, set their TS in the Attackers tab: the times change.' : 'This attacker has TS 0. If that is not right, set the TS in the Attackers tab: the times change.' }));
+      if (!rows.length) res.appendChild(el('p', { class: 'note', text: mode === 'target' ? 'Nobody in your attacker list can still launch in time for this target.' : 'This attacker cannot reach any of your targets in time.' }));
       rows.sort(function (p, q) { return p.launch - q.launch; });
-      res.appendChild(el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
-        el('span', { text: 'Arrival (ETA)' }), el('b', { text: fmt(eta) }),
-        el('span', { text: 'Attackers already on this target' }), el('b', { text: known.length ? String(already) + ' of ' + known.length + ' known' : 'none known' }),
-        el('span', { text: 'Can still launch in time' }), el('b', { text: String(rows.length) }),
-        el('span', { text: 'Too late (hidden)' }), el('b', { text: String(late) })])]));
-      if (noTs) res.appendChild(el('p', { class: 'note', text: noTs + ' of these attackers have TS 0. If that is not right, set their TS in the Attackers tab: the times change.' }));
-      if (!rows.length) res.appendChild(el('p', { class: 'note', text: 'Nobody in your attacker list can still launch in time for this target.' }));
       rows.forEach(function (r) {
-        var a = r.a, cd = el('div', { class: 'cd' });
-        var go = el('button', { class: 'b', text: 'Use in Timer', onclick: function () { a.sel = true; t.sel = true; S.selAtt = a.id; S.selDef = t.id; save(); show('timer'); } });
+        var cd = el('div', { class: 'cd' });
+        var go = el('button', { class: 'b', text: 'Use in Timer', onclick: function () { r.a.sel = true; r.t.sel = true; S.selAtt = r.a.id; S.selDef = r.t.id; save(); show('timer'); } });
+        var who = mode === 'target' ? r.a : r.t;
+        var sub = 'distance ' + r.d.toFixed(2) + ' - travel ' + dur(r.tt) + (mode === 'target' ? ' - TS ' + (num(r.a.ts) || 0) : ' - arrives ' + fmt(r.eta)) + ' - launches by ' + fmt(r.launch);
         var row = el('div', { class: 'row wait' }, [
-          el('div', { class: 'n', text: (a.account || '?') + (a.village ? ' - ' + a.village : '') + ' (' + a.x + '|' + a.y + ')' }),
-          el('div', { class: 's', text: 'distance ' + r.d.toFixed(2) + ' - travel ' + dur(r.tt) + ' - TS ' + (num(a.ts) || 0) + ' - launches by ' + fmt(r.launch) }),
+          el('div', { class: 'n', text: P.name(who) }),
+          el('div', { class: 's', text: sub }),
           el('div', { class: 'bt' }, [cd, go])]);
         res.appendChild(row);
         live.push({ ms: r.launch, node: cd, row: row, kind: 'late' });

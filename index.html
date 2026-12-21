@@ -86,15 +86,15 @@ button.d{color:var(--badt)}
   function nid() { seq++; return 'i' + Date.now().toString(36) + seq; }
 
   // ---------- state
-  function mkAtt(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', ts: 0, art: 'None', hero: 'No', heroSpeed: '', boots: '', opener: 'unknown', army: 'unknown' }, o); }
-  function mkDef(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', eta: '', atk: [], atkT: {}, note: '', cap: 'No' }, o); }
+  function mkAtt(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', ts: 0, art: 'None', hero: 'No', heroSpeed: '', boots: '', opener: 'unknown', army: 'unknown', tsS: [] }, o); }
+  function mkDef(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', eta: '', atk: [], atkT: {}, atkW: {}, nw: [], note: '', cap: 'No' }, o); }
   function mkSc(o) { return Object.assign({ id: nid(), player: '', village: '', x: '', y: '', speed: 16, art: 'None', ts: 0 }, o); }
   function isoLocal(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
   function defaults() {
     var d = new Date(Date.now() + 36 * 3600000); d.setMinutes(0, 0, 0);
     var d2 = new Date(d.getTime() - 15 * 60000);
     return {
-      settings: { theme: 'dark', capCats: 700, trainWin: 60, serverSpeed: 1, half: 200, tsPer: 20, free: 20, cat: 3, server: 'ts12', speed: 'x1', region: 'europe', tz: 'utc', utc: 0, margin: 5 },
+      settings: { theme: 'dark', capCats: 700, trainWin: 2, serverSpeed: 1, half: 200, tsPer: 20, free: 20, cat: 3, server: 'ts12', speed: 'x1', region: 'europe', tz: 'utc', utc: 0, margin: 5 },
       attackers: [
         mkAtt({ account: 'Example Alpha', village: '01 Main', x: 100, y: -50, ts: 18, hero: 'Yes', heroSpeed: 7, boots: 25, sel: true }),
         mkAtt({ account: 'Example Beta', village: 'Capital', x: -150, y: 120, ts: 20, sel: true })],
@@ -114,12 +114,16 @@ button.d{color:var(--badt)}
   var thb = document.getElementById('th');
   function applyTheme() { document.documentElement.setAttribute('data-theme', S.settings.theme); thb.textContent = S.settings.theme === 'dark' ? 'Light theme' : 'Dark theme'; }
   thb.addEventListener('click', function () { S.settings.theme = S.settings.theme === 'dark' ? 'light' : 'dark'; save(); applyTheme(); });
-  S.defenders.forEach(function (d) { if (!Array.isArray(d.atk)) d.atk = []; if (d.note == null) d.note = ''; if (!d.atkT || typeof d.atkT !== 'object') d.atkT = {}; if (d.cap !== 'Yes') d.cap = 'No'; });
+  S.defenders.forEach(function (d) { if (!Array.isArray(d.atk)) d.atk = []; if (d.note == null) d.note = ''; if (!d.atkT || typeof d.atkT !== 'object') d.atkT = {}; if (!d.atkW || typeof d.atkW !== 'object') d.atkW = {}; if (!Array.isArray(d.nw)) d.nw = []; if (d.cap !== 'Yes') d.cap = 'No'; });
   if (!S.openerMig) { S.attackers.forEach(function (a) { if (a.opener === 'No') a.opener = 'unknown'; }); S.openerMig = true; }
   S.attackers.forEach(function (a) { if (['unknown', 'Yes', 'No'].indexOf(a.opener) < 0) a.opener = 'unknown'; if (['unknown', 'small', 'big'].indexOf(a.army) < 0) a.army = 'unknown'; });
   if (!Array.isArray(S.spies)) S.spies = [];
+  if (!Array.isArray(S.ops) || !S.ops.length || !S.op) { S.ops = [{ id: 'op1', name: 'OP 1' }]; S.op = 'op1'; S.opData = {}; }
+  if (!S.opData || typeof S.opData !== 'object') S.opData = {};
+  S.ops.forEach(function (o) { if (S.opData[o.id]) S.opData[o.id].forEach(function (d) { if (!Array.isArray(d.nw)) d.nw = []; if (!d.atkW) d.atkW = {}; if (!d.atkT) d.atkT = {}; if (!Array.isArray(d.atk)) d.atk = []; }); });
   if (!(num(S.settings.capCats) > 0)) S.settings.capCats = 700;
-  if (!(num(S.settings.trainWin) > 0)) S.settings.trainWin = 60;
+  if (!(num(S.settings.trainWin) > 0)) S.settings.trainWin = 2;
+  if (!S.settings.twMig) { S.settings.twMig = 1; if (num(S.settings.trainWin) === 60) S.settings.trainWin = 2; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
   // ---------- maths
@@ -379,7 +383,7 @@ button.d{color:var(--badt)}
   function pack(o) {
     var r = {};
     if (o.attackers) r.a = o.attackers.map(function (x) { return [x.sel ? 1 : 0, x.account, x.village, x.x, x.y, x.ts, Math.max(0, ARTN.indexOf(x.art)), x.hero === 'Yes' ? 1 : 0, x.heroSpeed, x.boots, x.opener === 'Yes' ? 1 : x.opener === 'No' ? 2 : 0, Math.max(0, ARMYN.indexOf(x.army))]; });
-    if (o.defenders) r.d = o.defenders.map(function (x) { return [x.sel ? 1 : 0, x.account, x.village, x.x, x.y, x.eta, (x.atk || []).map(function (k) { return x.atkT && x.atkT[k] ? k + '@' + x.atkT[k] : k; }).join(';'), x.note || '', x.cap === 'Yes' ? 1 : 0]; });
+    if (o.defenders) r.d = o.defenders.map(function (x) { return [x.sel ? 1 : 0, x.account, x.village, x.x, x.y, x.eta, (x.atk || []).map(function (k) { var s = x.atkT && x.atkT[k] ? k + '@' + x.atkT[k] : k; return x.atkW && x.atkW[k] > 1 ? s + '*' + x.atkW[k] : s; }).join(';'), x.note || '', x.cap === 'Yes' ? 1 : 0]; });
     if (o.scouters) r.s = o.scouters.map(function (x) { return [x.player, x.village, x.x, x.y, x.speed, Math.max(0, ARTN.indexOf(x.art)), x.ts]; });
     if (o.settings) { var g = o.settings; r.g = [g.serverSpeed, g.half, g.tsPer, g.free, g.cat, g.server, g.speed, g.region === 'international' ? 1 : 0, g.tz === 'utc' ? 1 : 0, g.utc, g.capCats, g.trainWin]; }
     if (o.spies) r.p = o.spies.map(function (x) { return [x.x, x.y, x.name, x.t, x.hammer, x.chief, x.cats, x.catsN]; });
@@ -389,20 +393,28 @@ button.d{color:var(--badt)}
     var o = {};
     function arr(x) { return Array.isArray(x) ? x : []; }
     if (Array.isArray(r.a)) o.attackers = r.a.map(function (x) { x = arr(x); return { sel: x[0] == 1, account: x[1], village: x[2], x: x[3], y: x[4], ts: x[5], art: ARTN[x[6]] || 'None', hero: x[7] == 1 ? 'Yes' : 'No', heroSpeed: x[8], boots: x[9], opener: x[10] == 1 ? 'Yes' : x[10] == 2 ? 'No' : 'unknown', army: ARMYN[x[11]] || 'unknown' }; });
-    if (Array.isArray(r.d)) o.defenders = r.d.map(function (x) { x = arr(x); return { sel: x[0] == 1, account: x[1], village: x[2], x: x[3], y: x[4], eta: x[5], atk: splitAtk(x[6]).atk, atkT: splitAtk(x[6]).atkT, note: x[7] || '', cap: x[8] == 1 ? 'Yes' : 'No' }; });
+    if (Array.isArray(r.d)) o.defenders = r.d.map(function (x) { x = arr(x); return { sel: x[0] == 1, account: x[1], village: x[2], x: x[3], y: x[4], eta: x[5], atk: splitAtk(x[6]).atk, atkT: splitAtk(x[6]).atkT, atkW: splitAtk(x[6]).atkW, note: x[7] || '', cap: x[8] == 1 ? 'Yes' : 'No' }; });
     if (Array.isArray(r.s)) o.scouters = r.s.map(function (x) { x = arr(x); return { player: x[0], village: x[1], x: x[2], y: x[3], speed: x[4], art: ARTN[x[5]] || 'None', ts: x[6] }; });
     if (Array.isArray(r.g)) { var g = r.g; o.settings = { serverSpeed: g[0], half: g[1], tsPer: g[2], free: g[3], cat: g[4], server: g[5], speed: g[6], region: g[7] == 1 ? 'international' : 'europe', tz: g[8] == 1 ? 'utc' : 'device', utc: g[9], capCats: g[10], trainWin: g[11] }; }
     if (Array.isArray(r.p)) o.spies = r.p.map(function (x) { x = arr(x); return { x: x[0], y: x[1], name: x[2], t: x[3], hammer: x[4], chief: x[5], cats: x[6], catsN: x[7] }; });
     return o;
   }
   function splitAtk(s) {
-    var atk = [], atkT = {};
-    String(s || '').split(';').filter(Boolean).forEach(function (tk) { var p = tk.split('@'); atk.push(p[0]); if (p[1]) atkT[p[0]] = p[1]; });
-    return { atk: atk, atkT: atkT };
+    var atk = [], atkT = {}, atkW = {};
+    String(s || '').split(';').filter(Boolean).forEach(function (tk) {
+      var w = 1, i = tk.indexOf('*'); if (i >= 0) { w = +tk.slice(i + 1) || 1; tk = tk.slice(0, i); }
+      var p = tk.split('@'); atk.push(p[0]); if (p[1]) atkT[p[0]] = p[1]; if (w > 1) atkW[p[0]] = w;
+    });
+    return { atk: atk, atkT: atkT, atkW: atkW };
   }
   function cleanAtkT(o) {
     var r = {};
     if (o && typeof o === 'object') Object.keys(o).slice(0, 300).forEach(function (k) { if (/^-?\d+\|-?\d+$/.test(k) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(String(o[k]))) r[k] = String(o[k]); });
+    return r;
+  }
+  function cleanAtkW(o) {
+    var r = {};
+    if (o && typeof o === 'object') Object.keys(o).slice(0, 300).forEach(function (k) { var w = Math.floor(+o[k]); if (/^-?\d+\|-?\d+$/.test(k) && w > 1 && w < 100) r[k] = w; });
     return r;
   }
   function b64u(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
@@ -491,7 +503,7 @@ button.d{color:var(--badt)}
         decode(inp.value).then(function (o) {
           var n = [];
           var att = cleanArr(o.attackers, function (r) { return mkAtt({ sel: !!r.sel, account: str(r.account), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), ts: str(r.ts, 3), art: ART[r.art] ? r.art : 'None', hero: r.hero === 'Yes' ? 'Yes' : 'No', heroSpeed: str(r.heroSpeed, 6), boots: str(r.boots, 4), opener: r.opener === 'Yes' || r.opener === 'No' ? r.opener : 'unknown', army: ARMYN.indexOf(r.army) >= 0 ? r.army : 'unknown' }); });
-          var def = cleanArr(o.defenders, function (r) { return mkDef({ sel: !!r.sel, account: str(r.account), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), eta: str(r.eta, 19), note: str(r.note, 80), cap: r.cap === 'Yes' ? 'Yes' : 'No', atkT: cleanAtkT(r.atkT), atk: (Array.isArray(r.atk) ? r.atk : []).slice(0, 300).map(String).filter(function (k) { return /^-?\d+\|-?\d+$/.test(k); }) }); });
+          var def = cleanArr(o.defenders, function (r) { return mkDef({ sel: !!r.sel, account: str(r.account), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), eta: str(r.eta, 19), note: str(r.note, 80), cap: r.cap === 'Yes' ? 'Yes' : 'No', atkT: cleanAtkT(r.atkT), atkW: cleanAtkW(r.atkW), atk: (Array.isArray(r.atk) ? r.atk : []).slice(0, 300).map(String).filter(function (k) { return /^-?\d+\|-?\d+$/.test(k); }) }); });
           var sc = cleanArr(o.scouters, function (r) { return mkSc({ player: str(r.player), village: str(r.village), x: str(r.x, 8), y: str(r.y, 8), speed: str(r.speed, 6), art: ART[r.art] ? r.art : 'None', ts: str(r.ts, 3) }); });
           var spies = cleanArr(o.spies, function (r) { return { id: nid(), x: str(r.x, 8), y: str(r.y, 8), name: str(r.name), t: str(r.t, 19), hammer: ['home', 'away'].indexOf(r.hammer) >= 0 ? r.hammer : '?', chief: ['home', 'away'].indexOf(r.chief) >= 0 ? r.chief : '?', cats: ['home', 'away'].indexOf(r.cats) >= 0 ? r.cats : '?', catsN: str(r.catsN, 6) }; });
           if (spies) { S.spies = spies.filter(function (x) { return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(x.t); }); n.push(S.spies.length + ' spy reports'); }
@@ -503,7 +515,7 @@ button.d{color:var(--badt)}
             d.serverSpeed = num(s.serverSpeed) || 1; d.half = num(s.half) || 200; d.tsPer = isNaN(num(s.tsPer)) ? 20 : num(s.tsPer);
             d.free = isNaN(num(s.free)) ? 20 : num(s.free); d.cat = num(s.cat) || 3;
             d.server = str(s.server, 20); d.speed = str(s.speed, 10); d.region = s.region === 'international' ? 'international' : 'europe';
-            d.tz = s.tz === 'utc' ? 'utc' : 'device'; d.utc = isNaN(num(s.utc)) ? 0 : num(s.utc); d.capCats = num(s.capCats) || 700; d.trainWin = num(s.trainWin) || 60;
+            d.tz = s.tz === 'utc' ? 'utc' : 'device'; d.utc = isNaN(num(s.utc)) ? 0 : num(s.utc); d.capCats = num(s.capCats) || 700; d.trainWin = num(s.trainWin) || 2;
             n.push('settings');
           }
           S.selAtt = ''; S.selDef = ''; save();
@@ -514,9 +526,47 @@ button.d{color:var(--badt)}
   }
 
   // ---------- import from Travco
-  function parseTravco(text) {
+  function parseTravcoAtt(text) {
     var lines = String(text).replace(/\u00a0/g, ' ').split(/\r?\n/);
-    var out = { targets: [], attackers: [], clock: null }, cur = null;
+    var out = { targets: [], attackers: [], samples: [], clock: null, partial: true }, tmap = {}, amap = {}, cur = '', lastAk = '';
+    var DTX = '(\\d{1,2}):(\\d{2}):(\\d{2}),\\s*(\\d{1,2})\\.(\\d{1,2})\\.';
+    var SUB = new RegExp('^\\s*(-?\\d+)/(-?\\d+)\\s+tribe icon\\s+(.+?)\\s+(-?\\d+)/(-?\\d+)\\s+(\\d+)\\s+' + DTX);
+    var HEAD = new RegExp('^\\s*tribe icon\\s+(.+?)(?:\\t|\\s+\\S+\\s+)\\d+\\s+' + DTX);
+    function year(mo, d) {
+      var c = out.clock || (function () { var n = new Date(); return { y: n.getFullYear(), mo: n.getMonth() + 1, d: n.getDate() }; })();
+      var y = c.y;
+      if (Date.UTC(y, mo - 1, d) < Date.UTC(c.y, c.mo - 1, c.d) - 40 * 86400000) y++;
+      return y;
+    }
+    lines.forEach(function (line) {
+      var m = /(\d{1,2})\/(\d{1,2})\/(\d{4})\s+\d{1,2}:\d{2}\s*[ap]\.?\s*m/i.exec(line);
+      if (m) { if (!out.clock) out.clock = { y: +m[3], mo: +m[1], d: +m[2] }; return; }
+      var sm = /^\s*(\d{1,2}):(\d{2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\.\s+(\d+)\s+(\d+)/.exec(line);
+      if (sm && lastAk) { out.samples.push({ k: lastAk, ts: +sm[6], boots: +sm[7], iso: year(+sm[5], +sm[4]) + '-' + pad(+sm[5]) + '-' + pad(+sm[4]) + 'T' + pad(+sm[1]) + ':' + sm[2] + ':' + sm[3] }); return; }
+      var s = SUB.exec(line);
+      if (s) {
+        var ax = +s[1], ay = +s[2], dx = +s[4], dy = +s[5], w = +s[6];
+        var iso = year(+s[11], +s[10]) + '-' + pad(+s[11]) + '-' + pad(+s[10]) + 'T' + pad(+s[7]) + ':' + s[8] + ':' + s[9];
+        var ak = ax + '|' + ay, tk = dx + '|' + dy; lastAk = ak;
+        if (!amap[ak]) { amap[ak] = 1; out.attackers.push({ account: cur, x: ax, y: ay }); }
+        var t = tmap[tk];
+        if (!t) { t = tmap[tk] = { account: s[3].trim(), x: dx, y: dy, eta: iso, note: '', atk: [], atkT: {}, atkW: {}, partial: true }; out.targets.push(t); }
+        if (iso < t.eta) t.eta = iso;
+        if (t.atk.indexOf(ak) < 0) { t.atk.push(ak); t.atkT[ak] = iso; t.atkW[ak] = 0; }
+        else if (iso < t.atkT[ak]) t.atkT[ak] = iso;
+        t.atkW[ak] += w;
+        return;
+      }
+      var hd = HEAD.exec(line);
+      if (hd) cur = hd[1].trim();
+    });
+    out.targets.forEach(function (t) { Object.keys(t.atkW).forEach(function (k) { if (t.atkW[k] < 2) delete t.atkW[k]; }); });
+    return out;
+  }
+  function parseTravco(text) {
+    if (/attacker view/i.test(text) || /Attacker village\s+Defender/i.test(text)) return parseTravcoAtt(text);
+    var lines = String(text).replace(/\u00a0/g, ' ').split(/\r?\n/);
+    var out = { targets: [], attackers: [], samples: [], clock: null }, cur = null, lastAk = '';
     var DT = /(\d{1,2}):(\d{2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\./g;
     function year(mo, d) {
       var c = out.clock || (function () { var n = new Date(); return { y: n.getFullYear(), mo: n.getMonth() + 1, d: n.getDate() }; })();
@@ -532,6 +582,8 @@ button.d{color:var(--badt)}
       DT.lastIndex = 0;
       while ((r = DT.exec(line))) dts.push(r);
       if (!dts.length) return;
+      var sm = /^\s*(\d{1,2}):(\d{2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\.\s+(\d+)\s+(\d+)/.exec(line);
+      if (sm && lastAk) { out.samples.push({ k: lastAk, ts: +sm[6], boots: +sm[7], iso: isoOf(dts[0]) }); return; }
       var head = line.slice(0, dts[0].index), vm = null, v, VR = /(-?\d+)\/(-?\d+)/g;
       while ((v = VR.exec(head))) vm = v;
       if (!vm) return;
@@ -540,17 +592,52 @@ button.d{color:var(--badt)}
       else { var tk = pre.trim().split(/\s+/); ally = tk.length > 1 ? tk.pop() : ''; name = tk.join(' '); }
       name = name.replace(/^\s*tribe icon\s*/i, '').trim();
       var x = +vm[1], y = +vm[2];
-      if (dts.length >= 2) { out.attackers.push({ account: name, x: x, y: y }); if (cur && cur.atk.indexOf(x + '|' + y) < 0) { cur.atk.push(x + '|' + y); cur.atkT[x + '|' + y] = isoOf(dts[0]); } return; }
+      if (dts.length >= 2) { lastAk = x + '|' + y; out.attackers.push({ account: name, x: x, y: y }); if (cur && cur.atk.indexOf(x + '|' + y) < 0) { cur.atk.push(x + '|' + y); cur.atkT[x + '|' + y] = isoOf(dts[0]); var wm = /(\d+)\s*$/.exec(head.slice(vm.index + vm[0].length)); if (wm && +wm[1] > 1) cur.atkW[x + '|' + y] = +wm[1]; } return; }
       var a = dts[0], eta = isoOf(a);
       var note = line.slice(a.index + a[0].length).replace(/^[\s]*(\d{1,2}:\d{2}:\d{2})?[\s]*/, '').trim();
-      cur = { account: name, x: x, y: y, eta: eta, note: note, atk: [], atkT: {} };
+      cur = { account: name, x: x, y: y, eta: eta, note: note, atk: [], atkT: {}, atkW: {} };
       out.targets.push(cur);
     });
     return out;
   }
+  function switchOp(id) {
+    if (id === S.op || !S.ops.some(function (o) { return o.id === id; })) return;
+    S.opData[S.op] = S.defenders;
+    S.op = id; S.defenders = S.opData[id] || []; delete S.opData[id];
+    S.selDef = ''; S.selCand = ''; save();
+  }
+  function opName() { return (S.ops.filter(function (o) { return o.id === S.op; })[0] || { name: '' }).name; }
   function importTab() {
     var box = clear(view);
-    var inp = el('textarea', { placeholder: 'Paste the whole Travco "Defense planning" page here', style: 'min-height:140px' });
+    var cur = S.ops.filter(function (o) { return o.id === S.op; })[0];
+    var sel = el('select');
+    S.ops.forEach(function (o) { var op = el('option', { value: o.id, text: o.name + (o.id === S.op ? ' (active)' : '') }); if (o.id === S.op) op.selected = true; sel.appendChild(op); });
+    sel.addEventListener('change', function () { switchOp(sel.value); importTab(); });
+    var nm = el('input', { type: 'text', autocomplete: 'off', value: cur.name });
+    nm.addEventListener('input', function () { cur.name = nm.value; save(); });
+    var newName = el('input', { type: 'text', autocomplete: 'off', placeholder: 'Name of the new OP' });
+    var nNew = 0; S.defenders.forEach(function (d) { nNew += (d.nw || []).length; });
+    var clr = el('button', { text: 'Mark all as seen (' + nNew + ' new)', onclick: function () { S.defenders.forEach(function (d) { d.nw = []; }); save(); importTab(); } });
+    var opCard = el('div', { class: 'card' }, [
+      el('div', { class: 'head' }, [el('div', { class: 't', text: 'Operation (OP)' })]),
+      el('p', { class: 'note', text: 'Each OP keeps its own targets and attacks. Paste page after page into the same OP: nothing is overwritten, new attacks are marked NEW until you mark them as seen. Share codes carry the active OP only.' }),
+      field('Active OP', sel), field('Rename this OP', nm), clr,
+      el('div', { style: 'margin-top:8px' }, [field('New OP', newName), el('button', { text: 'Create OP and switch', onclick: function () {
+        var name = newName.value.trim() || ('OP ' + (S.ops.length + 1)), id = 'op' + Date.now();
+        S.ops.push({ id: id, name: name.slice(0, 40) }); switchOp(id); importTab();
+      } })])]);
+    if (S.ops.length > 1) {
+      var delOp = el('button', { class: 'b d', text: 'Delete this OP' }), armed = false;
+      delOp.addEventListener('click', function () {
+        if (!armed) { armed = true; delOp.textContent = 'Tap again'; setTimeout(function () { armed = false; delOp.textContent = 'Delete this OP'; }, 3000); return; }
+        var gone = S.op, other = S.ops.filter(function (o) { return o.id !== gone; })[0];
+        S.ops = S.ops.filter(function (o) { return o.id !== gone; });
+        S.defenders = S.opData[other.id] || []; delete S.opData[other.id]; S.op = other.id; S.selDef = ''; S.selCand = ''; save(); importTab();
+      });
+      opCard.appendChild(el('div', { style: 'margin-top:8px' }, [delOp]));
+    }
+    box.appendChild(opCard);
+    var inp = el('textarea', { placeholder: 'Paste the whole Travco "Defense planning" page here (defender view or attacker view)', style: 'min-height:140px' });
     var drop = el('input', { type: 'checkbox' });
     var msg = el('div', { class: 'msg' });
     box.appendChild(el('div', { class: 'card' }, [
@@ -563,13 +650,14 @@ button.d{color:var(--badt)}
         var r = parseTravco(inp.value);
         if (!r.targets.length && !r.attackers.length) { msg.className = 'msg err'; msg.textContent = 'No attacks found. Copy the whole Defense planning page (Ctrl+A, Ctrl+C) and paste it here.'; return; }
         function key(x, y) { return num(x) + '|' + num(y); }
-        var have = {}, seen = {}, nu = 0, up = 0, dl = 0, an = 0, ak = 0;
+        var na = 0, have = {}, seen = {}, nu = 0, up = 0, dl = 0, an = 0, ak = 0;
         S.defenders.forEach(function (d) { have[key(d.x, d.y)] = d; });
         r.targets.forEach(function (t) {
           var k = key(t.x, t.y); if (seen[k]) return; seen[k] = 1;
           var d = have[k];
-          if (d) { d.eta = t.eta; d.note = str(t.note, 80); if (d.village && d.village === t.note) d.village = ''; if (t.atk.length) { d.atk = t.atk; d.atkT = t.atkT; } if (/capital|capi/i.test(t.note)) d.cap = 'Yes'; if (!String(d.account || '').trim()) d.account = str(t.account); up++; }
-          else { S.defenders.push(mkDef({ sel: false, account: str(t.account), village: '', note: str(t.note, 80), x: String(t.x), y: String(t.y), eta: t.eta, atk: t.atk, atkT: t.atkT, cap: /capital|capi/i.test(t.note) ? 'Yes' : 'No' })); nu++; }
+          if (d) { if (!t.partial || isNaN(etaMs(d.eta)) || t.eta < d.eta) d.eta = t.eta; if (!t.partial) d.note = str(t.note, 80); if (d.village && d.village === t.note) d.village = ''; if (!d.nw) d.nw = []; if (!d.atkW) d.atkW = {}; if (!d.atkT) d.atkT = {};
+            t.atk.forEach(function (ak2) { if (d.atk.indexOf(ak2) < 0) { d.atk.push(ak2); na++; if (d.nw.indexOf(ak2) < 0) d.nw.push(ak2); } if (t.atkT[ak2] && (!d.atkT[ak2] || t.atkT[ak2] < d.atkT[ak2])) d.atkT[ak2] = t.atkT[ak2]; if (t.atkW[ak2] > (d.atkW[ak2] || 1)) d.atkW[ak2] = t.atkW[ak2]; }); if (/capital|capi/i.test(t.note)) d.cap = 'Yes'; if (!String(d.account || '').trim()) d.account = str(t.account); up++; }
+          else { S.defenders.push(mkDef({ sel: false, account: str(t.account), village: '', note: str(t.note, 80), x: String(t.x), y: String(t.y), eta: t.eta, atk: t.atk, atkT: t.atkT, atkW: t.atkW, nw: t.atk.slice(), cap: /capital|capi/i.test(t.note) ? 'Yes' : 'No' })); nu++; na += t.atk.length; }
         });
         if (drop.checked && r.targets.length) {
           var before = S.defenders.length;
@@ -583,11 +671,51 @@ button.d{color:var(--badt)}
           if (haveA[k]) { ak++; return; }
           S.attackers.push(mkAtt({ account: str(a.account), x: String(a.x), y: String(a.y) })); an++;
         });
+        (r.samples || []).forEach(function (sp) {
+          var at = S.attackers.filter(function (q) { return key(q.x, q.y) === sp.k; })[0]; if (!at) return;
+          if (!Array.isArray(at.tsS)) at.tsS = [];
+          if (at.tsS.some(function (z) { return z[2] === sp.iso && z[0] === sp.ts; })) return;
+          at.tsS.push([sp.ts, sp.boots, sp.iso]);
+          if (at.tsS.length > 80) { at.tsS.sort(function (p, q) { return p[2] < q[2] ? 1 : -1; }); at.tsS.length = 80; }
+        });
         S.selDef = ''; save(); inp.value = '';
         msg.className = 'msg okm';
-        msg.textContent = 'Targets: ' + nu + ' new, ' + up + ' updated' + (dl ? ', ' + dl + ' deleted' : '') + '. Attackers: ' + an + ' new, ' + ak + ' already in your list.' + (r.clock ? '' : ' No Travco clock found in the paste: the year was taken from this device.') + (an ? ' Set the TS of the new attackers in the Attackers tab.' : '');
+        msg.textContent = 'Targets: ' + nu + ' new, ' + up + ' updated. New attacks added: ' + na + ' (marked NEW).' + (dl ? ' Targets deleted: ' + dl + '.' : '') + ' Attackers: ' + an + ' new, ' + ak + ' already in your list.' + (r.clock ? '' : ' No Travco clock found in the paste: the year was taken from this device.') + (an ? ' Set the TS of the new attackers in the Attackers tab.' : '');
+        renderTs();
       } }),
       msg]));
+    var tsHost = el('div', { class: 'card' });
+    box.appendChild(tsHost);
+    function tsSug(a) {
+      var per = num(S.settings.tsPer) || 20;
+      var s = (a.tsS || []).filter(function (z) { return z[0] > 0; }).sort(function (p, q) { return p[2] < q[2] ? 1 : -1; }).slice(0, 10);
+      if (s.length < 2) return { n: s.length, ok: false };
+      var c = {}, best = null;
+      s.forEach(function (z) { var e = Math.round((z[0] * per + (z[1] || 0)) * 100) / 100; c[e] = (c[e] || 0) + 1; });
+      Object.keys(c).forEach(function (k) { if (best === null || c[k] > c[best] || (c[k] === c[best] && +k > +best)) best = k; });
+      var B = a.hero === 'Yes' ? (num(a.boots) || 0) : 0;
+      return { ts: Math.round((+best - B) / per * 100) / 100, cnt: c[best], n: s.length, boots: B, ok: c[best] >= 3 && c[best] / s.length >= 0.6 };
+    }
+    function renderTs() {
+      clear(tsHost);
+      var list = S.attackers.filter(function (a) { return !(num(a.ts) > 0) || a.tsAuto; });
+      tsHost.appendChild(el('div', { class: 'head' }, [el('div', { class: 't', text: 'Attackers with TS 0 or TS taken from reports (' + list.length + ')' })]));
+      tsHost.appendChild(el('p', { class: 'note', text: 'Suggested TS = what the latest 10 Travco reports of that village say. Reliable when at least 3 reports agree and they are 60% or more of those 10. Travco cannot see hero boots: it puts their speed into TS, so a player with boots looks like a higher TS. To correct it, set Hero = Yes and the boots % in the Attackers tab: the suggestion then drops (small boots 25% is about 1.25 TS). Same timing, so launch times stay right. Nothing changes until you tap Apply.' }));
+      if (!list.length) { tsHost.appendChild(el('p', { class: 'note', text: 'All attackers have a TS.' })); return; }
+      var okList = [];
+      list.forEach(function (a) {
+        var g = tsSug(a), txt, cur = num(a.ts) > 0 ? num(a.ts) : 0, diff = g.n >= 2 && Math.abs(cur - g.ts) > 0.001;
+        if (g.ok) { txt = 'Reports say TS ' + g.ts + (g.boots ? ' (with boots ' + g.boots + '%)' : ' (no boots set)') + ': ' + g.cnt + ' of the latest ' + g.n + ' agree'; if (diff && !cur) okList.push([a, g]); }
+        else if (g.n >= 2) txt = 'Not reliable: no value in 3+ reports and 60% (best guess ' + g.ts + ', ' + g.cnt + ' of ' + g.n + ')';
+        else txt = 'Not enough reports (' + g.n + ')';
+        if (cur) txt = 'TS now ' + cur + '. ' + txt;
+        var row = el('div', { class: 'row ' + (g.ok ? 'v-real' : 'v-none') }, [el('div', { class: 'n', text: atkName(a) }), el('div', { class: 's', text: txt })]);
+        if (diff) row.appendChild(el('button', { text: (g.ok ? 'Apply ' : 'Apply anyway ') + g.ts, onclick: function () { a.ts = String(g.ts); a.tsAuto = true; save(); renderTs(); } }));
+        tsHost.appendChild(row);
+      });
+      if (okList.length) tsHost.appendChild(el('button', { class: 'b p', style: 'margin-top:8px', text: 'Apply all reliable with TS 0 (' + okList.length + ')', onclick: function () { okList.forEach(function (z) { z[0].ts = String(z[1].ts); z[0].tsAuto = true; }); save(); renderTs(); } }));
+    }
+    renderTs();
   }
 
   // ---------- helpers: labels, clipboard, export
@@ -656,7 +784,7 @@ button.d{color:var(--badt)}
     var tabsRow = el('div', { style: 'display:flex;gap:8px;margin-bottom:8px' }, [
       el('button', { class: 'b' + (mode === 'target' ? ' p' : ''), text: 'By target', onclick: function () { S.candMode = 'target'; save(); candTab(); } }),
       el('button', { class: 'b' + (mode === 'att' ? ' p' : ''), text: 'By attacker', onclick: function () { S.candMode = 'att'; save(); candTab(); } })]);
-    var s = el('select'), res = el('div'), head;
+    var s = el('select'), res = el('div'), head, L = [], LA = null, selKey = '';
     var P = { name: tgtName };
 
     if (mode === 'target') {
@@ -665,36 +793,39 @@ button.d{color:var(--badt)}
       T.sort(function (p, q) { return etaMs(p.eta) - etaMs(q.eta); });
       if (!T.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No targets yet. Add them in Targets or use Import.' })])); return; }
       if (!T.some(function (d) { return d.id === S.selCand; })) S.selCand = T[0].id;
-      T.forEach(function (d) { var op = el('option', { value: d.id, text: P.name(d) }); if (d.id === S.selCand) op.selected = true; s.appendChild(op); });
+      L = T; selKey = 'selCand'; LA = S.defenders.slice().sort(function (p, q) { return etaMs(p.eta) - etaMs(q.eta); });
       s.addEventListener('change', function () { S.selCand = s.value; save(); draw(); });
-      head = [field('Target', s), el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Attackers that are not yet attacking this target and can still launch in time to land at its arrival time. Tick targets in the Targets tab to shorten the list.' })];
+      head = [field('Target', s), el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Searching looks at all your targets, not only the ticked ones. Attackers that are not yet attacking this target and can still launch in time to land at its arrival time. Tick targets in the Targets tab to shorten the list.' })];
     } else {
       var A = S.attackers.slice().sort(function (p, q) { return String(p.account).toLowerCase() < String(q.account).toLowerCase() ? -1 : 1; });
       if (!A.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No attackers yet. Add them in Attackers or use Import.' })])); return; }
       if (!A.some(function (a) { return a.id === S.selCandAtt; })) S.selCandAtt = A[0].id;
-      A.forEach(function (a) { var op = el('option', { value: a.id, text: P.name(a) }); if (a.id === S.selCandAtt) op.selected = true; s.appendChild(op); });
+      L = A; selKey = 'selCandAtt';
       s.addEventListener('change', function () { S.selCandAtt = s.value; save(); draw(); });
       head = [field('Attacker', s), el('p', { class: 'note', style: 'margin:6px 0 0', text: 'Targets this attacker has not launched on yet and can still reach in time. All your targets are checked.' })];
     }
-    var qc = el('input', { type: 'search', placeholder: mode === 'target' ? 'Search attackers: name, village, coordinates...' : 'Search targets: name, village, note, coordinates...', autocomplete: 'off', value: filt['cand' + mode] || '', style: 'margin-top:8px' });
+    var qc = el('input', { type: 'search', placeholder: mode === 'target' ? 'Search targets: name, village, note, coordinates...' : 'Search attackers: name, village, coordinates...', autocomplete: 'off', value: filt['cand' + mode] || '', style: 'margin-top:8px' });
     var qcnt = el('div', { class: 'note', style: 'margin:4px 0 0' });
     var shownRows = [];
-    function applyCand() {
-      var w = qc.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    var nMatch = 0;
+    function fillSel() {
+      var w = qc.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       filt['cand' + mode] = qc.value;
-      shownRows.forEach(function (c) {
-        var ok = w.every(function (t) { return c.hay.indexOf(t) >= 0; });
-        c.row.style.display = ok ? '' : 'none'; if (ok) n++;
-      });
-      qcnt.textContent = w.length ? n + ' of ' + shownRows.length + ' shown' : '';
+      var f = (LA && w.length ? LA : L).filter(function (o) { var hay = [o.account, o.village, o.note, o.x, o.y, o.x + '|' + o.y, o.x + ' ' + o.y].join(' ').toLowerCase(); return w.every(function (t) { return hay.indexOf(t) >= 0; }); });
+      nMatch = f.length; clear(s);
+      if (!f.length) return false;
+      if (!f.some(function (o) { return o.id === S[selKey]; })) { S[selKey] = f[0].id; save(); }
+      f.forEach(function (o) { var op = el('option', { value: o.id, text: (mode === 'target' ? tgtName : atkName)(o) }); if (o.id === S[selKey]) op.selected = true; s.appendChild(op); });
+      return true;
     }
-    qc.addEventListener('input', applyCand);
+    function applyCand() { qcnt.textContent = qc.value.trim() ? nMatch + ' of ' + (LA && LA.length > L.length ? LA.length : L.length) + ' ' + (mode === 'target' ? 'targets' : 'attackers') + ' match' : ''; }
+    qc.addEventListener('input', function () { if (fillSel()) draw(); else { clear(res); live = []; shownRows = []; applyCand(); } });
     var exMsg = el('div', { class: 'msg' });
     var exBtn = mode === 'att' ? el('button', { class: 'b p', style: 'margin-top:8px', text: 'Copy and export', onclick: function () {
       var at = S.attackers.filter(function (x) { return x.id === S.selCandAtt; })[0]; if (!at) return;
-      var vis = shownRows.filter(function (c) { return c.row.style.display !== 'none'; });
+      var vis = shownRows;
       var rr = exportCand(at, vis.map(function (c) { return c.r; }));
-      copyText(rr.text, exMsg, 'Copied: ' + rr.n + ' target' + (rr.n === 1 ? '' : 's') + (vis.length < shownRows.length ? ' (filtered list)' : '') + '.');
+      copyText(rr.text, exMsg, 'Copied: ' + rr.n + ' target' + (rr.n === 1 ? '' : 's') + '.');
     } }) : null;
     box.appendChild(el('div', { class: 'card' }, [tabsRow].concat(head, [qc, qcnt, exBtn, exMsg])));
     box.appendChild(res);
@@ -757,7 +888,7 @@ button.d{color:var(--badt)}
       applyCand();
       tickLive();
     }
-    draw();
+    if (fillSel()) draw(); else applyCand();
   }
 
   // ---------- spies and verdicts
@@ -810,13 +941,13 @@ button.d{color:var(--badt)}
 
   function bandOf(p) { return p >= 60 ? 'HIGH' : p >= 30 ? 'MEDIUM' : 'LOW'; }
   function computeVerdicts() {
-    var capCats = num(S.settings.capCats) || 700, win = (num(S.settings.trainWin) || 60) * 1000, out = [], cnt = {}, groups = [];
+    var capCats = num(S.settings.capCats) || 700, win = (num(S.settings.trainWin) || 2) * 1000, out = [], cnt = {}, groups = [];
     function byKey(k) { return S.attackers.filter(function (a) { return num(a.x) + '|' + num(a.y) === k; })[0] || null; }
     S.defenders.forEach(function (d) {
       if (!d.atk || !d.atk.length) return;
       var items = d.atk.map(function (k) {
         var a = byKey(k), iso = (d.atkT && d.atkT[k]) || d.eta;
-        return { k: k, a: a, imp: etaMs(iso), hit: a ? calcHit(a, { x: d.x, y: d.y, eta: iso }) : null };
+        return { k: k, a: a, w: (d.atkW && d.atkW[k]) || 1, imp: etaMs(iso), hit: a ? calcHit(a, { x: d.x, y: d.y, eta: iso }) : null };
       }).filter(function (it) { return it.a && it.hit; });
       items.forEach(function (it) { cnt[it.k] = (cnt[it.k] || 0) + 1; });
       groups.push({ d: d, items: items });
@@ -824,7 +955,10 @@ button.d{color:var(--badt)}
     groups.forEach(function (g) {
       var d = g.d, items = g.items, cap = d.cap === 'Yes';
       var order = items.slice().sort(function (p, q) { return p.imp - q.imp || p.hit.launch - q.hit.launch; });
-      var firstKey = order.length ? order[0].k : null, firstOp = order.length ? order[0].a.opener : 'unknown', firstName = order.length ? (order[0].a.account || '?') : '';
+      var oi = -1; order.forEach(function (o, i) { if (oi < 0 && o.a.opener === 'Yes') oi = i; });
+      var nOp = order.filter(function (o) { return o.a.opener === 'Yes'; }).length, st = oi > 0 ? oi : 0, pre = {};
+      if (oi > 0) order.slice(0, oi).forEach(function (o) { pre[o.k] = 1; });
+      var firstKey = order.length ? order[st].k : null, firstOp = order.length ? order[st].a.opener : 'unknown', firstName = order.length ? (order[st].a.account || '?') : '';
       items.forEach(function (it) {
         var a = it.a, L = it.hit.launch, hard = [], why = [], pr = 1, spies = S.spies.filter(function (s) { return num(s.x) + '|' + num(s.y) === it.k; }), ev = [], catsOk = null;
         spies.forEach(function (s) {
@@ -848,18 +982,25 @@ button.d{color:var(--badt)}
           else { pr *= 0.9; why.push('capital: needs ' + capCats + '+ catapults, not known'); }
         } else {
           var near2 = items.filter(function (o) { return Math.abs(o.imp - it.imp) <= win; }).length;
-          if (near2 >= 2) why.push(near2 + ' trains within ' + (win / 1000) + ' s');
-          else { pr *= 0.35; why.push('no other train within ' + (win / 1000) + ' s: one train cannot conquer'); }
+          if (near2 >= 2) why.push(near2 + ' villages within ' + (win / 1000) + ' s');
+          else { pr *= 0.35; why.push('no other village within ' + (win / 1000) + ' s: one village alone cannot conquer'); }
         }
-        if (it.k === firstKey && a.opener === 'Yes') { pr *= 1.25; why.push('opener (big army) and first to arrive'); }
+        if (a.opener === 'Yes') {
+          if (nOp > 1) { pr *= 1.15; why.push('one of ' + nOp + ' openers on this target: the real one could be any of them'); }
+          else if (it.k === firstKey) { pr *= 1.25; why.push('opener (big army) and first to arrive'); }
+          else { pr *= 1.15; why.push('opener (big army)'); }
+        }
         if (firstOp === 'No') { pr *= 0.6; why.push('first to arrive is ' + firstName + ', not an opener'); }
         if (it.k === firstKey && items.length > 1 && a.opener !== 'Yes' && a.army === 'small') { pr *= 0.3; why.push('small army and first to arrive, not an opener'); }
+        if (it.w >= 3) { pr *= 1.25; why.push(it.w + ' waves from this village on this target (hammer + catapult trains)'); }
+        else if (it.w === 2) why.push('2 waves from this village on this target');
+        if (pre[it.k]) { pr *= 0.3; why.push('lands before the first opener (' + firstName + '): probably a fake opener'); }
         if (ev.length) { pr *= 1.3; why = why.concat(ev); }
         if (!spies.length) why.push('no spy report for this village');
         var p;
         if (hard.length) { p = 0; why = hard.concat(why); }
         else { p = Math.max(5, Math.round(Math.min(0.95, pr) * 20) * 5); }
-        out.push({ a: a, d: d, imp: it.imp, launch: L, p: p, fake: hard.length > 0, why: why, first: it.k === firstKey && items.length > 1 });
+        out.push({ isNew: (d.nw || []).indexOf(it.k) >= 0, a: a, d: d, imp: it.imp, launch: L, p: p, fake: hard.length > 0, why: why, first: it.k === firstKey && items.length > 1, pre0: st > 0 });
       });
     });
     out.sort(function (p, q) { return q.p - p.p || p.imp - q.imp; });
@@ -872,6 +1013,7 @@ button.d{color:var(--badt)}
     all.forEach(function (r) { c[r.fake ? 'FAKE' : bandOf(r.p)]++; });
     var q = el('input', { type: 'search', placeholder: 'Search attacker, target, note, coordinates...', autocomplete: 'off', value: filt.ver || '' });
     var hide = el('input', { type: 'checkbox' }); hide.checked = filt.verHide !== false;
+    var onlyNew = el('input', { type: 'checkbox' }); onlyNew.checked = !!filt.verNew;
     var out = el('div'), info = el('div', { class: 'note', style: 'margin:4px 0 0' });
     box.appendChild(el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
       el('span', { text: 'Attacks known' }), el('b', { text: String(all.length) }),
@@ -880,28 +1022,29 @@ button.d{color:var(--badt)}
       el('span', { text: 'Low' }), el('b', { text: String(c.LOW) }),
       el('span', { text: 'Fake (spy proof)' }), el('b', { text: String(c.FAKE) })]),
       el('p', { class: 'note', style: 'margin:8px 0 0', text: 'Percentages are estimates from the signals listed in each row, not certainties.' }),
-      el('div', { style: 'margin-top:8px' }, [q, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [hide, 'Hide fakes']), info])]));
+      el('div', { style: 'margin-top:8px' }, [q, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [hide, 'Hide fakes']), el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [onlyNew, 'Only NEW attacks']), info])]));
     box.appendChild(out);
     var noTs = {}; all.forEach(function (r) { if (!(num(r.a.ts) > 0)) noTs[r.a.x + '|' + r.a.y] = 1; });
     if (Object.keys(noTs).length) box.appendChild(el('p', { class: 'note', text: Object.keys(noTs).length + ' attacker village(s) have TS 0. If that is not right, set their TS in the Attackers tab: launch times, and so the verdicts, change.' }));
     function draw() {
-      clear(out); filt.ver = q.value; filt.verHide = hide.checked;
+      clear(out); filt.ver = q.value; filt.verHide = hide.checked; filt.verNew = onlyNew.checked;
       var w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
       all.forEach(function (r) {
         if (hide.checked && r.fake) return;
+        if (onlyNew.checked && !r.isNew) return;
         var hay = [r.a.account, r.a.village, r.a.x, r.a.y, r.a.x + '|' + r.a.y, r.d.account, r.d.village, r.d.note, r.d.x, r.d.y, r.d.x + '|' + r.d.y].join(' ').toLowerCase();
         if (!w.every(function (t) { return hay.indexOf(t) >= 0; })) return;
         n++;
         var band = r.fake ? 'FAKE' : bandOf(r.p);
         var cls = r.fake ? 'v-fake' : band === 'HIGH' ? 'v-real' : band === 'MEDIUM' ? 'v-likely' : 'v-none';
         out.appendChild(el('div', { class: 'row ' + cls }, [
-          el('div', { class: 'n', text: atkName(r.a) + '  >  ' + tgtName(r.d) + (r.d.cap === 'Yes' ? ' [capital]' : '') }),
-          el('div', { class: 's', text: 'impact ' + fmt(r.imp) + ' - launch about ' + fmt(r.launch) + (r.first ? ' - first to arrive' : '') + (r.a.opener === 'Yes' ? ' - opener' : r.a.opener === 'No' ? ' - not an opener' : '') + ' - TS ' + (num(r.a.ts) || 0) }),
+          el('div', { class: 'n', text: (r.isNew ? 'NEW  ' : '') + atkName(r.a) + '  >  ' + tgtName(r.d) + (r.d.cap === 'Yes' ? ' [capital]' : '') }),
+          el('div', { class: 's', text: 'impact ' + fmt(r.imp) + ' - launch about ' + fmt(r.launch) + (r.first ? (r.pre0 ? ' - chain start' : ' - first to arrive') : '') + (r.a.opener === 'Yes' ? ' - opener' : r.a.opener === 'No' ? ' - not an opener' : '') + ' - TS ' + (num(r.a.ts) || 0) }),
           el('div', { class: 'vl', text: (r.fake ? 'FAKE (0%)' : r.p + '% ' + band) + ': ' + r.why.join('; ') })]));
       });
       info.textContent = n + ' of ' + all.length + ' shown';
     }
-    q.addEventListener('input', draw); hide.addEventListener('change', draw);
+    q.addEventListener('input', draw); hide.addEventListener('change', draw); onlyNew.addEventListener('change', draw);
     draw();
   }
 
@@ -914,13 +1057,13 @@ button.d{color:var(--badt)}
         var a = S.attackers.filter(function (q) { return num(q.x) + '|' + num(q.y) === k; })[0], iso = (d.atkT && d.atkT[k]) || d.eta;
         if (!a) return null;
         var h2 = calcHit(a, { x: d.x, y: d.y, eta: iso });
-        return { a: a, imp: etaMs(iso), launch: h2 ? h2.launch : 0 };
+        return { a: a, w: (d.atkW && d.atkW[k]) || 1, imp: etaMs(iso), launch: h2 ? h2.launch : 0 };
       }).filter(Boolean).sort(function (p, q) { return p.imp - q.imp || p.launch - q.launch; });
       for (var i = 0; i + 1 < L.length; i++) {
-        var p1 = L[i], p2 = L[i + 1], gap = Math.round((p2.imp - p1.imp) / 1000);
+        var p1 = L[i], p2 = L[i + 1], end1 = p1.imp + (p1.w > 1 ? 1000 : 0), gap = Math.round((p2.imp - end1) / 1000);
         if (gap < 1) continue;
         if ((p1.a.account || '') && p1.a.account === p2.a.account) continue;
-        out.push({ d: d, first: p1, second: p2, gap: gap, at: p1.imp });
+        out.push({ d: d, first: p1, second: p2, gap: gap, at: end1 });
       }
     });
     out.sort(function (p, q) { return p.at - q.at; });
@@ -940,7 +1083,7 @@ button.d{color:var(--badt)}
     var out = el('div'), msg = el('div', { class: 'msg' }), info = el('div', { class: 'note', style: 'margin:4px 0 0' });
     var copyAll = el('button', { text: 'Copy all shown' });
     box.appendChild(el('div', { class: 'card' }, [
-      el('p', { class: 'note', style: 'margin:0 0 8px', text: 'Two attacks from different players land at least 1 s apart on the same target: defense can land in between. Time shown is the first attack second (sent later, it lands right after it).' }),
+      el('p', { class: 'note', style: 'margin:0 0 8px', text: 'Two attacks from different players land at least 1 s apart on the same target: defense can land in between. Time shown is the last second of the first attack (a village with several waves counts up to 1 s later). Sent later, the defense lands right after it.' }),
       field('Defense amount', amt), q, el('div', { style: 'margin-top:8px' }, [copyAll]), msg, info]));
     box.appendChild(out);
     var shown = [];
@@ -956,7 +1099,7 @@ button.d{color:var(--badt)}
         out.appendChild(el('div', { class: 'row v-none' }, [
           el('div', { class: 'n', text: tgtName(r.d) }),
           el('div', { class: 's', text: 'Defense at ' + hms(r.at) + ' (' + fmt(r.at).slice(0, 10) + ')' }),
-          el('div', { class: 'vl', text: atkName(r.first.a) + ' lands ' + hms(r.first.imp) + ', then ' + atkName(r.second.a) + ' lands ' + hms(r.second.imp) + ' (gap ' + r.gap + ' s)' }),
+          el('div', { class: 'vl', text: atkName(r.first.a) + ' lands ' + hms(r.first.imp) + (r.first.w > 1 ? ' (' + r.first.w + ' waves)' : '') + ', then ' + atkName(r.second.a) + ' lands ' + hms(r.second.imp) + ' (gap ' + r.gap + ' s)' }),
           b, m2]));
       });
       info.textContent = shown.length + ' of ' + all.length + ' intercepts shown';

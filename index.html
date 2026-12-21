@@ -118,6 +118,7 @@ button.d{color:var(--badt)}
   if (!S.openerMig) { S.attackers.forEach(function (a) { if (a.opener === 'No') a.opener = 'unknown'; }); S.openerMig = true; }
   S.attackers.forEach(function (a) { if (['unknown', 'Yes', 'No'].indexOf(a.opener) < 0) a.opener = 'unknown'; if (['unknown', 'small', 'big'].indexOf(a.army) < 0) a.army = 'unknown'; });
   if (!Array.isArray(S.spies)) S.spies = [];
+  (function () { var bad = function (d) { return /^\s*-?\d+\/-?\d+\s*$/.test(String(d.account || '')); }; var n0 = S.defenders.length; S.defenders = S.defenders.filter(function (d) { return !bad(d); }); if (n0 !== S.defenders.length) save(); if (S.opData) Object.keys(S.opData).forEach(function (k) { S.opData[k] = (S.opData[k] || []).filter(function (d) { return !bad(d); }); }); })();
   if (!Array.isArray(S.ops) || !S.ops.length || !S.op) { S.ops = [{ id: 'op1', name: 'OP 1' }]; S.op = 'op1'; S.opData = {}; }
   if (!S.opData || typeof S.opData !== 'object') S.opData = {};
   S.ops.forEach(function (o) { if (S.opData[o.id]) S.opData[o.id].forEach(function (d) { if (!Array.isArray(d.nw)) d.nw = []; if (!d.atkW) d.atkW = {}; if (!d.atkT) d.atkT = {}; if (!Array.isArray(d.atk)) d.atk = []; }); });
@@ -265,7 +266,7 @@ button.d{color:var(--badt)}
           field('TS level (0-20)', numIn(o, 'ts')), field('Speed artefact', pick(o, 'art', Object.keys(ART))),
           field('Hero travels with army?', pick(o, 'hero', ['No', 'Yes'])), field('Hero speed (fields/h)', numIn(o, 'heroSpeed')),
           field('Hero boots bonus (%)', numIn(o, 'boots')),
-          field('Opener (big army that arrives first)', pick(o, 'opener', ['unknown', 'Yes', 'No'])), field('Army size (from spies)', pick(o, 'army', ['unknown', 'small', 'big']))]);
+          field('Opener (big army that arrives first)', pick(o, 'opener', ['unknown', 'Yes', 'No'])), (function () { var f = field('Latest spy report', el('div', { class: 'note', style: 'margin:0', text: spyLine(o) })); f.style.gridColumn = '1/-1'; return f; })()]);
         else if (kind === 'def') g = el('div', { class: 'grid' }, [
           field('Account', text(o, 'account')), field('Village', text(o, 'village')),
           field('X', numIn(o, 'x', true)), field('Y', numIn(o, 'y', true)),
@@ -564,7 +565,7 @@ button.d{color:var(--badt)}
     return out;
   }
   function parseTravco(text) {
-    if (/attacker view/i.test(text) || /Attacker village\s+Defender/i.test(text)) return parseTravcoAtt(text);
+    if (/attacker view/i.test(text) || /Attacker village\s+Defender/i.test(text) || /^\s*-?\d+\/-?\d+\s+tribe icon/m.test(String(text))) return parseTravcoAtt(text);
     var lines = String(text).replace(/\u00a0/g, ' ').split(/\r?\n/);
     var out = { targets: [], attackers: [], samples: [], clock: null }, cur = null, lastAk = '';
     var DT = /(\d{1,2}):(\d{2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\./g;
@@ -892,8 +893,14 @@ button.d{color:var(--badt)}
   }
 
   // ---------- spies and verdicts
-  var SPYOPT = ['not checked', 'at home', 'away'], SPYCODE = { 'not checked': '?', 'at home': 'home', 'away': 'away' };
-  function spyWord(c) { return c === 'home' ? 'at home' : c === 'away' ? 'away' : 'not checked'; }
+  var SPYOPT = ['not checked', 'found', 'not found'], SPYCODE = { 'not checked': '?', 'found': 'home', 'not found': 'away' };
+  function spyWord(c) { return c === 'home' ? 'found' : c === 'away' ? 'not found' : 'not checked'; }
+  function spyLine(a) {
+    var k = num(a.x) + '|' + num(a.y), list = S.spies.filter(function (s) { return num(s.x) + '|' + num(s.y) === k; }).sort(function (p, q) { return etaMs(q.t) - etaMs(p.t); });
+    if (!list.length) return 'No spy report yet. Add one in the Spies tab.';
+    var s = list[0], cn = num(s.catsN), cap = num(S.settings.capCats) || 700;
+    return fmt(etaMs(s.t)) + ': hammer ' + spyWord(s.hammer) + ', chiefs ' + spyWord(s.chief) + ', catapults ' + spyWord(s.cats) + (!isNaN(cn) && String(s.catsN).trim() ? ' (' + cn + ' seen, ' + (cn >= cap ? cap + '+ found' : 'under ' + cap) + ')' : '');
+  }
   function nowIso() {
     var ms = Date.now(), d, g;
     if (S.settings.tz === 'device') { d = new Date(ms); g = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()]; }
@@ -912,11 +919,11 @@ button.d{color:var(--badt)}
     var msg = el('div', { class: 'msg' });
     box.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'head' }, [el('div', { class: 't', text: 'Add a spy report' })]),
-      el('p', { class: 'note', text: 'Time is when the scouts landed, in server time. A spy report only counts for attacks launched before it.' }),
+      el('p', { class: 'note', text: 'Time is when the scouts landed, in server time. Found = the units were in the village. Not found = they were away. A spy report only counts for attacks launched before it.' }),
       field('Attacker village', sel),
       el('div', { style: 'margin-top:8px' }, [field('Time of the spy report', when(f, 't'))]),
       el('div', { class: 'grid three', style: 'margin-top:8px' }, [field('Hammer', pick(f, 'hammer', SPYOPT)), field('Chiefs', pick(f, 'chief', SPYOPT)), field('Catapults', pick(f, 'cats', SPYOPT))]),
-      el('div', { style: 'margin-top:8px' }, [field('Catapults seen (optional number)', numIn(f, 'catsN'))]),
+      el('div', { style: 'margin-top:8px' }, [field('Catapults seen (number, optional)', numIn(f, 'catsN'))]),
       el('button', { class: 'b p', style: 'margin-top:8px', text: 'Add spy report', onclick: function () {
         var a = A.filter(function (x) { return x.id === f.aid; })[0];
         if (!a || isNaN(etaMs(f.t))) { msg.className = 'msg err'; msg.textContent = 'Check the attacker and the time.'; return; }
@@ -935,7 +942,7 @@ button.d{color:var(--badt)}
       var cn = String(sp.catsN || '').trim();
       box.appendChild(el('div', { class: 'card' }, [
         el('div', { class: 'head' }, [el('div', { class: 't', text: (sp.name || '?') + ' (' + sp.x + '|' + sp.y + ')' }), del]),
-        el('div', { class: 'note', style: 'margin:0', text: fmt(etaMs(sp.t)) + ' - hammer ' + spyWord(sp.hammer) + ', chiefs ' + spyWord(sp.chief) + ', catapults ' + spyWord(sp.cats) + (cn ? ' (' + cn + ' seen)' : '') })]));
+        el('div', { class: 'note', style: 'margin:0', text: fmt(etaMs(sp.t)) + ' - hammer ' + spyWord(sp.hammer) + ', chiefs ' + spyWord(sp.chief) + ', catapults ' + spyWord(sp.cats) + (cn ? ' (' + cn + ' seen, ' + (num(cn) >= (num(S.settings.capCats) || 700) ? (num(S.settings.capCats) || 700) + '+ found' : 'under ' + (num(S.settings.capCats) || 700)) + ')' : '') })]));
     });
   }
 
@@ -964,9 +971,9 @@ button.d{color:var(--badt)}
         spies.forEach(function (s) {
           var T = etaMs(s.t); if (isNaN(T)) return;
           var before = L < T, near = Math.abs(L - T) < 600000 ? ' (close call)' : '', at = fmt(T), cn = num(s.catsN);
-          if (s.hammer === 'home' && before) hard.push('Hammer at home at ' + at + ', attack launched before' + near);
-          if (s.chief === 'home' && before && !cap) hard.push('Chiefs at home at ' + at + ' and the target is not a capital' + near);
-          if (s.cats === 'home' && before && cap) hard.push('Catapults at home at ' + at + ' and the target is a capital' + near);
+          if (s.hammer === 'home' && before) hard.push('Hammer found at ' + at + ', attack launched before' + near);
+          if (s.chief === 'home' && before && !cap) hard.push('Chiefs found at ' + at + ', target is not a capital' + near);
+          if (s.cats === 'home' && before && cap) hard.push('Catapults found at ' + at + ', target is a capital' + near);
           if (!isNaN(cn) && T <= L && cap) { if (cn < capCats) hard.push('Only ' + cn + ' catapults seen at ' + at + ', before launch; a capital needs ' + capCats + near); else catsOk = cn; }
           if (before) {
             if (s.hammer === 'away') ev.push('Hammer away at ' + at);
@@ -991,7 +998,6 @@ button.d{color:var(--badt)}
           else { pr *= 1.15; why.push('opener (big army)'); }
         }
         if (firstOp === 'No') { pr *= 0.6; why.push('first to arrive is ' + firstName + ', not an opener'); }
-        if (it.k === firstKey && items.length > 1 && a.opener !== 'Yes' && a.army === 'small') { pr *= 0.3; why.push('small army and first to arrive, not an opener'); }
         if (it.w >= 3) { pr *= 1.25; why.push(it.w + ' waves from this village on this target (hammer + catapult trains)'); }
         else if (it.w === 2) why.push('2 waves from this village on this target');
         if (pre[it.k]) { pr *= 0.3; why.push('lands before the first opener (' + firstName + '): probably a fake opener'); }

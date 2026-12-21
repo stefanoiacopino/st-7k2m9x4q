@@ -60,7 +60,7 @@ button.d{color:var(--badt)}
   'use strict';
   var KEY = 'travianScoutTimer.v1';
   var ART = { 'None': 1, 'Large': 1.5, 'Small / Unique': 2 };
-  var TABS = [['timer', 'Timer'], ['att', 'Attackers'], ['def', 'Targets'], ['imp', 'Import'], ['cand', 'Candidates'], ['spy', 'Spies'], ['ver', 'Verdicts'], ['ic', 'Intercept'], ['sc', 'Scouts'], ['share', 'Share'], ['set', 'Settings']];
+  var TABS = [['timer', 'Timer'], ['att', 'Attackers'], ['def', 'Targets'], ['imp', 'Import'], ['cand', 'Candidates'], ['spy', 'Spies'], ['ver', 'Verdicts'], ['thr', 'Targets at risk'], ['ic', 'Intercept'], ['sc', 'Scouts'], ['share', 'Share'], ['set', 'Settings']];
   var tab = 'timer';
   var live = [];
   var filt = {};
@@ -926,6 +926,15 @@ button.d{color:var(--badt)}
     return g[0] + '-' + pad(g[1]) + '-' + pad(g[2]) + 'T' + pad(g[3]) + ':' + pad(g[4]) + ':' + pad(g[5]);
   }
   function atkName(a) { return (a.account || '?') + (a.village ? ' - ' + a.village : '') + ' (' + a.x + '|' + a.y + ')'; }
+  function scList(a) {
+    var se = S.settings, ss = num(se.serverSpeed) || 1, sc = [];
+    S.scouters.forEach(function (s) {
+      var sx = num(s.x), sy = num(s.y), sp = num(s.speed), ax = num(a.x), ay = num(a.y);
+      if ([sx, sy, sp, ax, ay].some(isNaN) || sp <= 0) return;
+      sc.push({ s: s, st: secs(dist(sx, sy, ax, ay), sp * ss * (ART[s.art] || 1), (num(s.ts) || 0) * num(se.tsPer) / 100) * 1000 });
+    });
+    return sc.sort(function (p, q) { return p.st - q.st; });
+  }
   function suggestScouting() {
     var se = S.settings, ss = num(se.serverSpeed) || 1, now = Date.now(), lead = (num(se.lead) || 10) * 1000, rows = computeVerdicts().filter(function (r) { return !r.fake; }), by = {}, cand = [];
     rows.forEach(function (r) { var k = num(r.a.x) + '|' + num(r.a.y); (by[k] = by[k] || { a: r.a, rows: [] }).rows.push(r); });
@@ -934,12 +943,7 @@ button.d{color:var(--badt)}
       var A = g.rows.filter(function (r) { return role === 'chief' ? r.d.cap !== 'Yes' : role === 'cata' ? r.d.cap === 'Yes' : true; }).sort(function (p, q) { return p.launch - q.launch; });
       if (!A.length) return;
       var sumP = A.reduce(function (s, r) { return s + r.p / 100; }, 0) || 1;
-      var sc = [];
-      S.scouters.forEach(function (s) {
-        var sx = num(s.x), sy = num(s.y), sp = num(s.speed), ax = num(a.x), ay = num(a.y);
-        if ([sx, sy, sp, ax, ay].some(isNaN) || sp <= 0) return;
-        sc.push({ s: s, st: secs(dist(sx, sy, ax, ay), sp * ss * (ART[s.art] || 1), (num(s.ts) || 0) * num(se.tsPer) / 100) * 1000 });
-      });
+      var sc = scList(a);
       if (!sc.length) return;
       var best = null;
       A.forEach(function (rj, j) {
@@ -950,13 +954,58 @@ button.d{color:var(--badt)}
         var ev = pHome * before + (1 - pHome) * after;
         if (!best || ev > best.ev) best = { ev: ev, T: T, rj: rj, pHome: pHome, nBefore: j, j: j };
       });
-      if (!best) {
-        var allP = A.reduce(function (s, r) { return s * (1 - r.p / 100); }, 1), bef = A.reduce(function (s, r) { return s + 4 * (r.p / 100) * (1 - r.p / 100); }, 0);
-        best = { ev: allP * bef, T: now + sc[0].st + 3000, rj: A[A.length - 1], pHome: allP, nBefore: A.length, j: A.length, nowCheck: true };
+      var bef = A.reduce(function (s, r) { return s + 4 * (r.p / 100) * (1 - r.p / 100); }, 0), fut = [];
+      if (!best || best.ev < 0.15) {
+        S.defenders.forEach(function (d) {
+          if (d.sel === false || (d.atk || []).indexOf(num(a.x) + '|' + num(a.y)) >= 0) return;
+          var hh = calcHit(a, d);
+          if (hh && hh.launch - lead - sc[0].st >= now + 5000) fut.push({ d: d, L: hh.launch });
+        });
+        fut.sort(function (p, q) { return p.L - q.L; });
+        if (fut.length) {
+          var f0 = fut[0], later = fut.filter(function (f) { return f.L - f0.L < 3600000; }).length;
+          best = { ev: bef * Math.min(1, fut.length / 5), T: f0.L - lead, rj: { d: f0.d, launch: f0.L }, pHome: 0, nBefore: A.length, j: A.length, hyp: true, nFut: fut.length, nHour: later };
+        } else best = null;
       }
+      if (!best) return;
       if (best.ev < 0.15) return;
-      best.a = a; best.unit = unit; best.sc = sc; best.all = A.length;
+      best.a = a; best.unit = unit; best.sc = sc; best.all = A.length; best.kind = 'one';
+      if (best.T - now < 3600000) { best.urg = true; best.ev *= 1.5; }
       cand.push(best);
+    });
+    // chain gaps on a target: followers (chiefs / catas) without an opener, or an opener without followers. A village that can still fill the gap is worth a spy.
+    var byT = {};
+    rows.forEach(function (r) { var k = num(r.d.x) + '|' + num(r.d.y); (byT[k] = byT[k] || { d: r.d, rows: [] }).rows.push(r); });
+    var opBest = {};
+    function isOpRole(role) { return role === 'all' || !role || role === 'unknown'; }
+    function isFolRole(role, cap) { return cap ? (role === 'cata' || role === 'catachief') : (role === 'chief' || role === 'catachief'); }
+    function addGap(O, d, ETA, sub, dep, nDep) {
+      var hh = calcHit(O, d); if (!hh) return;
+      var sc2 = scList(O); if (!sc2.length) return;
+      var L = ETA - hh.tt * 1000, T = L - lead; if (T - sc2[0].st < now + 5000) return;
+      var z = { kind: 'op', sub: sub, a: O, d: d, T: T, L: L, dep: dep, nDep: nDep, sc: sc2, unit: sub === 'A' ? 'hammer' : (d.cap === 'Yes' ? 'catapults' : 'chiefs'), ev: dep * 1.2 * (O.role === 'all' || isFolRole(O.role, d.cap === 'Yes') ? 1 : 0.6) * (T - now < 3600000 ? 1.5 : 1), urg: T - now < 3600000, unk: !O.role || O.role === 'unknown' };
+      var kk = num(O.x) + '|' + num(O.y);
+      if (!opBest[kk] || z.ev > opBest[kk].ev) opBest[kk] = z;
+    }
+    Object.keys(byT).forEach(function (k) {
+      var g = byT[k], d = g.d, cap = d.cap === 'Yes', ops = g.rows.filter(function (r) { return r.a.role === 'all'; }), fols = g.rows.filter(function (r) { return isFolRole(r.a.role, cap); });
+      var imps = g.rows.map(function (r) { return r.imp; });
+      if (fols.length && !ops.length) {
+        var firstF = Math.min.apply(null, fols.map(function (r) { return r.imp; })), dep = Math.min(1, 0.4 + 0.2 * fols.length);
+        S.attackers.forEach(function (O) { if (isOpRole(O.role) && (d.atk || []).indexOf(num(O.x) + '|' + num(O.y)) < 0) addGap(O, d, firstF - 1000, 'A', dep, fols.length); });
+      } else if (ops.length && !fols.length) {
+        var lastO = Math.max.apply(null, ops.map(function (r) { return r.imp; })), dep2 = Math.min(1, 0.4 + 0.2 * ops.length);
+        S.attackers.forEach(function (F) { if ((isFolRole(F.role, cap) || isOpRole(F.role)) && (d.atk || []).indexOf(num(F.x) + '|' + num(F.y)) < 0) addGap(F, d, lastO + 1000, 'B', dep2, ops.length); });
+      }
+    });
+    Object.keys(opBest).forEach(function (k) { cand.push(opBest[k]); });
+    // unknown role: a plain spy shows what the village keeps at home
+    S.attackers.forEach(function (a) {
+      if (a.role && a.role !== 'unknown') return;
+      var n = rows.filter(function (r) { return num(r.a.x) === num(a.x) && num(r.a.y) === num(a.y); }).length;
+      if (n < 3) return;
+      var sc3 = scList(a); if (!sc3.length) return;
+      cand.push({ kind: 'role', a: a, T: now + sc3[0].st + 3000, sc: sc3, unit: 'army', ev: 0.2 + Math.min(n, 20) / 100, nAtk: n });
     });
     cand.sort(function (p, q) { return q.ev - p.ev; });
     var used = {};
@@ -979,17 +1028,44 @@ button.d{color:var(--badt)}
     if (!S.scouters.length) sgCard.appendChild(el('p', { class: 'note', text: 'Add your scout villages in the Scouts tab to get suggestions.' }));
     else if (!sug.length) sgCard.appendChild(el('p', { class: 'note', text: 'Nothing worth scouting right now. Reasons: all launches already passed, or none can be reached in time by your scouts. If attackers show TS 0 in the Attackers tab, launch times are too early: set their TS (see Import, TS suggestion).' }));
     else {
-      sgCard.appendChild(el('p', { class: 'note', text: 'Goal: find the army still at home just before a launch. Scouts land ' + (num(S.settings.lead) || 10) + ' s before that launch (change it in Settings). If the unit is found at home, every attack this village launched before is fake. Best chances first, each scout village used once. Times are server time.' }));
-      sug.slice(0, 8).forEach(function (z) {
-        var row = z.nowCheck ? el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [
-          el('div', { class: 'n', text: atkName(z.a) + ' - look for the ' + z.unit + ' NOW' }),
-          el('div', { class: 's', text: 'No launch left to wait for: all ' + z.all + ' known attacks are already launched. Land at ' + fmt(z.T) + '.' }),
-          el('div', { class: 'vl', text: 'If found at home: all ' + z.nBefore + ' launched attacks are fake (about ' + Math.round(z.pHome * 100) + '% chance). ' + (z.pick ? 'Send from ' + (z.pick.s.player || '?') + ' - ' + (z.pick.s.village || '?') + ' NOW.' : 'No free scout village can make it.') })]) : el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [
-          el('div', { class: 'n', text: atkName(z.a) + ' - look for the ' + z.unit }),
-          el('div', { class: 's', text: 'Land at ' + fmt(z.T) + ', ' + Math.round((num(S.settings.lead) || 10)) + ' s before its launch on ' + tgtName(z.rj.d) + ' (attack #' + (z.j + 1) + ' of ' + z.all + ' by launch time)' }),
-          el('div', { class: 'vl', text: 'Chance it is still home then: ' + Math.round(z.pHome * 100) + '%. If found: the ' + z.nBefore + ' attack' + (z.nBefore === 1 ? '' : 's') + ' launched before are fake. If not found: it already left, so the real attack is among those ' + (z.j + 1 > 1 ? 'before' : 'earlier') + '. ' + (z.pick ? 'Send from ' + (z.pick.s.player || '?') + ' - ' + (z.pick.s.village || '?') + ' at ' + (z.T - z.pick.st - Date.now() < 15000 ? 'NOW (' + fmt(z.T - z.pick.st) + ')' : fmt(z.T - z.pick.st)) : 'No free scout village can make it.') })]);
-        sgCard.appendChild(row);
+      sgCard.appendChild(el('p', { class: 'note', text: 'Goal: find the army still at home just before it launches. Scouts land ' + (num(S.settings.lead) || 10) + ' s before that launch (see Settings). Finding it at home makes every attack that village launched earlier fake. NOT finding it tells you nothing: it may have left or may not have launched yet. Each scout village is used once. Server time.' }));
+      var send = function (z) {
+        if (!z.pick) return 'No free scout village can make it.';
+        var at = z.T - z.pick.st;
+        return 'Send from ' + (z.pick.s.player || '?') + ' - ' + (z.pick.s.village || '?') + ' at ' + (at - Date.now() < 15000 ? 'NOW (' + fmt(at) + ')' : fmt(at)) + '.';
+      };
+      var sections = [
+        ['Missing opener', 'Chiefs / catas are hitting a target but no opener is behind them. This opener can still launch on it and land first: spy it just before.', function (z) { return z.kind === 'op' && z.sub === 'A'; }, function (z) {
+          return [atkName(z.a) + ' - hammer' + (z.unk ? ' (role unknown)' : '') + (z.urg ? '  [URGENT]' : ''), 'Land at ' + fmt(z.T) + ' (it could launch on ' + tgtName(z.d) + ' at ' + fmt(z.L) + '). ' + z.nDep + (z.nDep === 1 ? ' follower is' : ' followers are') + ' there with no opener.', send(z)];
+        }],
+        ['Missing followers', 'A target has an opener but nobody to conquer it yet. This chiefs / cata village can still launch and land right after the opener: spy it just before.', function (z) { return z.kind === 'op' && z.sub === 'B'; }, function (z) {
+          return [atkName(z.a) + ' - ' + z.unit + (z.unk ? ' (role unknown)' : '') + (z.urg ? '  [URGENT]' : ''), 'Land at ' + fmt(z.T) + ' (it could launch on ' + tgtName(z.d) + ' at ' + fmt(z.L) + '). ' + z.nDep + (z.nDep === 1 ? ' opener is' : ' openers are') + ' there with no chiefs behind.', send(z)];
+        }],
+        ['One spy, many fakes', 'If the hammer is home before the village launches again, all its earlier attacks are fake.', function (z) { return z.kind === 'one'; }, function (z) {
+          var nm = atkName(z.a) + ' - ' + z.unit + (z.urg ? '  [URGENT]' : '');
+          if (z.hyp) return [nm, 'Land at ' + fmt(z.T) + ', before it could launch on ' + tgtName(z.rj.d) + ' (not hit yet). ' + z.nFut + ' targets in reach, ' + z.nHour + ' within an hour of that.', 'If home: its ' + z.nBefore + ' launched attacks are fake. ' + send(z)];
+          return [nm, 'Land at ' + fmt(z.T) + ', before its launch on ' + tgtName(z.rj.d) + ' (attack #' + (z.j + 1) + ' of ' + z.all + ').', 'If home: the ' + z.nBefore + ' attacks launched before are fake. ' + send(z)];
+        }],
+        ['Learn the role', 'Role unknown. A spy at any time shows what it keeps at home (hammer, chiefs, catapults) and sets the role.', function (z) { return z.kind === 'role'; }, function (z) {
+          return [atkName(z.a), 'Land any time after ' + fmt(z.T) + '. It has ' + z.nAtk + ' attacks.', send(z)];
+        }]
+      ], any = false;
+      sections.forEach(function (sec) {
+        var items = sug.filter(sec[2]).slice(0, sec[0] === 'Learn the role' ? 5 : 6);
+        if (!items.length) return;
+        any = true;
+        sgCard.appendChild(el('div', { class: 'n', text: sec[0] }));
+        sgCard.appendChild(el('p', { class: 'note', text: sec[1] }));
+        items.forEach(function (z) {
+          var t = sec[3](z);
+          var lk = [], ln = function (txt, x, y) { var u = url(x, y); if (u) { if (lk.length) lk.push(' | '); lk.push(el('a', { href: u, target: '_blank', rel: 'noopener', text: txt })); } };
+          ln('Village to spy', z.a.x, z.a.y);
+          var tg = z.d || (z.rj && z.rj.d); if (tg) ln('Target', tg.x, tg.y);
+          if (z.pick) ln('Send from', z.pick.s.x, z.pick.s.y);
+          sgCard.appendChild(el('div', { class: 'row ' + (z.pick ? 'v-none' : 'v-fake') }, [el('div', { class: 'n', text: t[0] }), el('div', { class: 's', text: t[1] }), el('div', { class: 'vl', text: t[2] }), el('div', { class: 's' }, lk)]));
+        });
       });
+      if (!any) sgCard.appendChild(el('p', { class: 'note', text: 'Nothing to suggest.' }));
     }
     box.appendChild(sgCard);
     var msg = el('div', { class: 'msg' });
@@ -1106,6 +1182,16 @@ button.d{color:var(--badt)}
         r.why.unshift(all.length === 1 ? 'only attack known from this village' : L.length <= 2 ? all.length + ' attacks known from this village' : '#' + (i + 1) + ' of ' + L.length + ' by evidence among the attacks from this village (at most 2 can be real, the % is this one\'s share of those 2)');
       });
     });
+    // followers (cata / chief / cata+chief) behind an opener on the same target are real if, and only if, that opener is real
+    var FOL = { chief: 1, catachief: 1, cata: 1 };
+    out.forEach(function (r) {
+      if (r.fake || !FOL[r.a.role]) return;
+      var ops = out.filter(function (o) { return o.d === r.d && o.a.role === 'all' && !o.fake && o.imp <= r.imp; });
+      if (!ops.length) return;
+      var none = ops.reduce(function (s, o) { return s * (1 - o.p / 100); }, 1), pp = Math.max(5, Math.round(Math.min(0.95, 1 - none) * 20) * 5);
+      r.why.unshift('Follower of ' + ops.map(function (o) { return o.a.account || '?'; }).join(' / ') + ': real if its opener is real (' + pp + '%)');
+      r.p = pp; r.fol = true;
+    });
     out.sort(function (p, q) { return q.p - p.p || p.imp - q.imp; });
     return out;
   }
@@ -1148,6 +1234,68 @@ button.d{color:var(--badt)}
       info.textContent = n + ' of ' + all.length + ' shown';
     }
     q.addEventListener('input', draw); hide.addEventListener('change', draw); onlyNew.addEventListener('change', draw);
+    draw();
+  }
+
+  // ---------- targets at risk: one chance per target
+  function computeThreats() {
+    var nowT = Date.now(), rows = computeVerdicts().filter(function (r) { return r.imp > nowT - 120000; }), G = [], idx = [];
+    rows.forEach(function (r) { var i = idx.indexOf(r.d); if (i < 0) { idx.push(r.d); G.push({ d: r.d, rows: [] }); i = G.length - 1; } G[i].rows.push(r); });
+    return G.map(function (g) {
+      var live = g.rows.filter(function (r) { return !r.fake; }), ind = live.filter(function (r) { return !r.fol; });
+      // the number of attacks says little (40 fakes on an important target happen): only the strongest evidence counts, the next ones add a little
+      var top = ind.map(function (r) { return r.p / 100; }).sort(function (p, q) { return q - p; }).slice(0, 3), W = [1, 0.5, 0.25], none = top.reduce(function (s, v, i) { return s * (1 - v * W[i]); }, 1), P = live.length ? Math.round(Math.min(0.97, 1 - none) * 20) * 5 : 0;
+      var best = live.slice().sort(function (p, q) { return q.p - p.p; })[0] || null, vill = {}, imp = g.rows.map(function (r) { return r.imp; }).sort(function (p, q) { return p - q; });
+      live.forEach(function (r) { vill[num(r.a.x) + '|' + num(r.a.y)] = 1; });
+      var ops = live.filter(function (r) { return r.a.role === 'all'; }).length;
+      return { d: g.d, P: P, n: g.rows.length, nLive: live.length, nVill: Object.keys(vill).length, ops: ops, fol: live.length - ind.length, best: best, first: imp[0], last: imp[imp.length - 1], isNew: g.rows.some(function (r) { return r.isNew; }) };
+    }).sort(function (p, q) { return q.P - p.P || p.first - q.first; });
+  }
+  function thrTab() {
+    var box = clear(view), all = computeThreats();
+    if (!all.length) { box.appendChild(el('div', { class: 'card' }, [el('p', { class: 'note', text: 'No attacks known yet. Import from Travco first.' })])); return; }
+    var c = { HIGH: 0, MEDIUM: 0, LOW: 0 }, exp = 0;
+    all.forEach(function (t) { c[bandOf(t.P)]++; exp += t.P / 100; });
+    var q = el('input', { type: 'search', placeholder: 'Search target, player, note, coordinates...', autocomplete: 'off', value: filt.thr || '' });
+    var low = el('input', { type: 'checkbox' }); low.checked = filt.thrLow !== false;
+    var out = el('div'), info = el('div', { class: 'note', style: 'margin:4px 0 0' }), msg = el('span', { class: 'note' });
+    var cp = el('button', { class: 'btn', text: 'Copy High + Medium list' });
+    cp.addEventListener('click', function () {
+      var L = all.filter(function (t) { return t.P >= 30; }).map(function (t) { return t.P + '% ' + (t.d.account || '?') + (t.d.village ? ' - ' + t.d.village : '') + ' (' + t.d.x + '|' + t.d.y + ')' + (t.d.cap === 'Yes' ? ' [capital]' : '') + ' first impact ' + fmt(t.first); });
+      copyText(L.join('\n'), msg, 'Copied ' + L.length + ' targets.');
+    });
+    box.appendChild(el('div', { class: 'card' }, [el('div', { class: 'sum' }, [
+      el('span', { text: 'Targets attacked' }), el('b', { text: String(all.length) }),
+      el('span', { text: 'High chance' }), el('b', { text: String(c.HIGH) }),
+      el('span', { text: 'Medium' }), el('b', { text: String(c.MEDIUM) }),
+      el('span', { text: 'Low' }), el('b', { text: String(c.LOW) }),
+      el('span', { text: 'Expected real targets' }), el('b', { text: '~' + Math.round(exp) })]),
+      el('p', { class: 'note', style: 'margin:8px 0 0', text: 'Chance that the target is a real objective. It follows the strongest attacks on it; the number of attacks does not raise it. Followers (cata / chief behind an opener) count as one with their opener. Estimate from the Verdicts signals, not a certainty.' }),
+      el('div', { style: 'margin-top:8px' }, [q, el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0 0' }, [low, 'Show LOW']), cp, msg, info])]));
+    box.appendChild(out);
+    function draw() {
+      clear(out); filt.thr = q.value; filt.thrLow = low.checked;
+      var w = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+      all.forEach(function (t) {
+        var band = bandOf(t.P);
+        if (!low.checked && band === 'LOW') return;
+        var hay = [t.d.account, t.d.village, t.d.note, t.d.x, t.d.y, t.d.x + '|' + t.d.y].join(' ').toLowerCase();
+        if (!w.every(function (x) { return hay.indexOf(x) >= 0; })) return;
+        n++;
+        var cls = band === 'HIGH' ? 'v-real' : band === 'MEDIUM' ? 'v-likely' : 'v-none', lk = url(t.d.x, t.d.y);
+        var sig = [];
+        if (t.ops) sig.push(t.ops + ' opener' + (t.ops > 1 ? 's' : ''));
+        if (t.fol) sig.push(t.fol + ' follower' + (t.fol > 1 ? 's' : '') + ' tied to an opener');
+        if (t.best) sig.push('strongest: ' + atkName(t.best.a) + ' ' + t.best.p + '%');
+        out.appendChild(el('div', { class: 'row ' + cls }, [
+          el('div', { class: 'n', text: (t.isNew ? 'NEW  ' : '') + t.P + '% ' + band + '  -  ' + tgtName(t.d) + (t.d.cap === 'Yes' ? ' [capital]' : '') }),
+          el('div', { class: 's', text: t.nLive + ' of ' + t.n + ' attacks possible, from ' + t.nVill + ' village' + (t.nVill === 1 ? '' : 's') + '. Impact ' + fmt(t.first) + (t.last > t.first ? ' to ' + fmt(t.last) : '') + (t.d.note ? '. ' + String(t.d.note).slice(0, 60) : '') }),
+          el('div', { class: 'vl', text: sig.join('; ') }),
+          lk ? el('a', { href: lk, target: '_blank', rel: 'noopener', text: 'Open village in Travian' }) : el('span')]));
+      });
+      info.textContent = n + ' of ' + all.length + ' shown';
+    }
+    q.addEventListener('input', draw); low.addEventListener('change', draw);
     draw();
   }
 
@@ -1248,7 +1396,7 @@ button.d{color:var(--badt)}
     var nav = clear(document.getElementById('tabs'));
     TABS.forEach(function (p) { nav.appendChild(el('button', { class: p[0] === tab ? 'on' : '', text: p[1], onclick: function () { show(p[0]); } })); });
     window.scrollTo(0, 0);
-    if (t === 'timer') timerTab(); else if (t === 'att' || t === 'def' || t === 'sc') listTab(t); else if (t === 'imp') importTab(); else if (t === 'cand') candTab(); else if (t === 'spy') spyTab(); else if (t === 'ver') verTab(); else if (t === 'ic') icTab(); else if (t === 'share') shareTab(); else settingsTab();
+    if (t === 'timer') timerTab(); else if (t === 'att' || t === 'def' || t === 'sc') listTab(t); else if (t === 'imp') importTab(); else if (t === 'cand') candTab(); else if (t === 'spy') spyTab(); else if (t === 'ver') verTab(); else if (t === 'thr') thrTab(); else if (t === 'ic') icTab(); else if (t === 'share') shareTab(); else settingsTab();
   }
   applyTheme();
   show('timer');

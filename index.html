@@ -87,7 +87,7 @@ button.d{color:var(--badt)}
 
   // ---------- state
   function mkAtt(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', ts: 0, art: 'None', hero: 'No', heroSpeed: '', boots: '', opener: 'unknown', army: 'unknown', tsS: [] }, o); }
-  function mkDef(o) { return Object.assign({ id: nid(), sel: false, account: '', village: '', x: '', y: '', eta: '', atk: [], atkT: {}, atkW: {}, nw: [], note: '', cap: 'No' }, o); }
+  function mkDef(o) { return Object.assign({ id: nid(), sel: true, account: '', village: '', x: '', y: '', eta: '', atk: [], atkT: {}, atkW: {}, nw: [], note: '', cap: 'No' }, o); }
   function mkSc(o) { return Object.assign({ id: nid(), player: '', village: '', x: '', y: '', speed: 16, art: 'None', ts: 0 }, o); }
   function isoLocal(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); }
   function defaults() {
@@ -644,7 +644,7 @@ button.d{color:var(--badt)}
     box.appendChild(el('div', { class: 'card' }, [
       el('div', { class: 'head' }, [el('div', { class: 't', text: 'Import from Travco' })]),
       el('p', { class: 'note', text: 'On the Travco Defense planning page: select all (Ctrl+A), copy (Ctrl+C), paste here. You can import as often as you like, for every new mission.' }),
-      el('p', { class: 'note', text: 'Targets: matched by coordinates. New ones are added (not ticked), with the Travco note; known ones get the new arrival time and note and keep their tick. Only the first impact of each target is used. Attackers: only the ones whose coordinates are not in your list yet are added, with TS 0.' }),
+      el('p', { class: 'note', text: 'Targets: matched by coordinates. New ones are added (ticked), with the Travco note; known ones get the new arrival time and note and keep their tick. Only the first impact of each target is used. Attackers: only the ones whose coordinates are not in your list yet are added, with TS 0.' }),
       inp,
       el('label', { style: 'display:flex;gap:8px;align-items:center;margin:6px 0' }, [drop, 'Also delete targets that are not in this paste']),
       el('button', { class: 'b p', text: 'Import', onclick: function () {
@@ -658,7 +658,7 @@ button.d{color:var(--badt)}
           var d = have[k];
           if (d) { if (!t.partial || isNaN(etaMs(d.eta)) || t.eta < d.eta) d.eta = t.eta; if (!t.partial) d.note = str(t.note, 80); if (d.village && d.village === t.note) d.village = ''; if (!d.nw) d.nw = []; if (!d.atkW) d.atkW = {}; if (!d.atkT) d.atkT = {};
             t.atk.forEach(function (ak2) { if (d.atk.indexOf(ak2) < 0) { d.atk.push(ak2); na++; if (d.nw.indexOf(ak2) < 0) d.nw.push(ak2); } if (t.atkT[ak2] && (!d.atkT[ak2] || t.atkT[ak2] < d.atkT[ak2])) d.atkT[ak2] = t.atkT[ak2]; if (t.atkW[ak2] > (d.atkW[ak2] || 1)) d.atkW[ak2] = t.atkW[ak2]; }); if (/capital|capi/i.test(t.note)) d.cap = 'Yes'; if (!String(d.account || '').trim()) d.account = str(t.account); up++; }
-          else { S.defenders.push(mkDef({ sel: false, account: str(t.account), village: '', note: str(t.note, 80), x: String(t.x), y: String(t.y), eta: t.eta, atk: t.atk, atkT: t.atkT, atkW: t.atkW, nw: t.atk.slice(), cap: /capital|capi/i.test(t.note) ? 'Yes' : 'No' })); nu++; na += t.atk.length; }
+          else { S.defenders.push(mkDef({ sel: true, account: str(t.account), village: '', note: str(t.note, 80), x: String(t.x), y: String(t.y), eta: t.eta, atk: t.atk, atkT: t.atkT, atkW: t.atkW, nw: t.atk.slice(), cap: /capital|capi/i.test(t.note) ? 'Yes' : 'No' })); nu++; na += t.atk.length; }
         });
         if (drop.checked && r.targets.length) {
           var before = S.defenders.length;
@@ -1106,7 +1106,7 @@ button.d{color:var(--badt)}
           el('div', { class: 'n', text: tgtName(r.d) }),
           el('div', { class: 's', text: 'Defense at ' + hms(r.at) + ' (' + fmt(r.at).slice(0, 10) + ')' }),
           el('div', { class: 'vl', text: atkName(r.first.a) + ' lands ' + hms(r.first.imp) + (r.first.w > 1 ? ' (' + r.first.w + ' waves)' : '') + ', then ' + atkName(r.second.a) + ' lands ' + hms(r.second.imp) + ' (gap ' + r.gap + ' s)' }),
-          b, m2]));
+          (url(r.d.x, r.d.y) ? el('a', { href: url(r.d.x, r.d.y), target: '_blank', rel: 'noopener', text: 'Open village in Travian', style: 'display:inline-block;margin:0 12px 6px 0' }) : el('span')), b, m2]));
       });
       info.textContent = shown.length + ' of ' + all.length + ' intercepts shown';
       if (!all.length) out.appendChild(el('p', { class: 'note', text: 'No intercepts found. Import the Travco page with the attacker rows open.' }));
